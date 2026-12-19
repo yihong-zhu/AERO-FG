@@ -2,6 +2,7 @@
 
 #include <Eigen/Dense>
 #include <functional>
+#include <string>
 
 enum BcType { Wall, FarField };                          // wall: no-slip if mu > 0, slip if mu = 0
 

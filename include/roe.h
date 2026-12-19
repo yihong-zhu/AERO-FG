@@ -1,0 +1,72 @@
+#pragma once
+
+#include <Eigen/Dense>
+#include "gas.h"
+
+inline Eigen::Vector4d roeFlux(const Eigen::Vector4d& VL, const Eigen::Vector4d& VR, const Eigen::Vector2d& n){
+    // V = [rho, u, v, p] is primitive variables
+
+    Eigen::Vector3d wL, wR;
+
+    double rhoL = VL(0);
+    double unL = VL(1)*n.x() + VL(2)*n.y();
+    double pL = VL(3);
+    double utL = VL(1) - unL*n.x();
+    double vtL = VL(2) - unL*n.y();
+
+    double rhoR = VR(0);
+    double unR = VR(1)*n.x() + VR(2)*n.y();
+    double pR = VR(3);
+    double utR = VR(1) - unR*n.x();
+    double vtR = VR(2) - unR*n.y();
+
+    wL << rhoL, rhoL * unL, pL / (gas::gamma - 1) + 0.5 * rhoL * unL * unL;
+    wR << rhoR, rhoR * unR, pR / (gas::gamma - 1) + 0.5 * rhoR * unR * unR;
+
+    double hL = (gas::gamma/(gas::gamma-1))*pL/rhoL + 0.5*unL*unL;
+    double hR = (gas::gamma/(gas::gamma-1))*pR/rhoR + 0.5*unR*unR;
+
+    double rhoL_sqrt = std::sqrt(rhoL);
+    double rhoR_sqrt = std::sqrt(rhoR);
+
+    double vn_tilde = (rhoL_sqrt * unL + rhoR_sqrt * unR) / (rhoL_sqrt + rhoR_sqrt);
+    double h_tilde = (rhoL_sqrt * hL + rhoR_sqrt * hR) / (rhoL_sqrt + rhoR_sqrt);
+    double c_tilde = std::sqrt((gas::gamma-1)*(h_tilde - 0.5*vn_tilde*vn_tilde));
+
+    double lambda1 = vn_tilde + c_tilde;
+    double lambda2 = vn_tilde;
+    double lambda3 = vn_tilde - c_tilde;
+
+    Eigen::Matrix3d R;
+    R << 1,                           1,                            1,
+        vn_tilde + c_tilde,          vn_tilde,                     vn_tilde - c_tilde,
+        h_tilde + vn_tilde * c_tilde, 0.5 * vn_tilde * vn_tilde,   h_tilde - vn_tilde * c_tilde;
+
+    double g = (gas::gamma - 1) / (c_tilde * c_tilde);
+    Eigen::Matrix3d Rinv;
+
+    Rinv << 0.25 * g * vn_tilde * vn_tilde - 0.5 * vn_tilde / c_tilde, 1/(2*c_tilde) - 0.5 * g * vn_tilde, 0.5 * g, 
+            1 - g * vn_tilde * vn_tilde/2, g * vn_tilde, -g,
+            0.25 * g * vn_tilde * vn_tilde + 0.5 * vn_tilde / c_tilde, -1/(2*c_tilde) - 0.5 * g * vn_tilde, 0.5 * g;
+
+    Eigen::Vector3d dxi = Rinv * (wR - wL);
+
+    Eigen::Vector3d w_star;
+    if (lambda3 > 0){
+        w_star = wL;
+    }else if (lambda2 > 0){
+        w_star = wL + dxi(2) * R.col(2);
+    }else if (lambda1 > 0){
+        w_star = wR - dxi(0) * R.col(0);
+    }else{
+        w_star = wR;
+    }
+
+    double rho_star = w_star(0);
+    double u_star = w_star(1)/w_star(0) * n.x() + 0.5 * (utL + utR);
+    double v_star = w_star(1)/w_star(0) * n.y() + 0.5 * (vtL + vtR);
+    double p_star = (gas::gamma - 1) * (w_star(2) - 0.5 * w_star(1) * w_star(1) / w_star(0));
+
+    Eigen::Vector4d V_star(rho_star, u_star, v_star, p_star);
+    return normalFlux(V_star, n);
+}

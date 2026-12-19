@@ -116,7 +116,13 @@ $$\lambda_1 = \tilde v_n + \tilde c, \quad \lambda_2 = \tilde v_n, \quad \lambda
 \tilde v_n + \tilde c & \tilde v_n & \tilde v_n - \tilde c \\
 \tilde h + \tilde v_n \tilde c & \frac{1}{2} \tilde v_n^2 & \tilde h - \tilde v_n \tilde c
 \end{bmatrix}$$
-Wave strengths $\delta \boldsymbol \xi = \mathbf R^{-1} (\mathbf w_R - \mathbf w_L)$, and the solution of the linearized Riemann problem at $x/t = 0$:
+Wave strengths $\delta \boldsymbol \xi = \mathbf R^{-1} (\mathbf w_R - \mathbf w_L)$, with the closed-form inverse ($\det \mathbf R = -2\tilde c^3/(\gamma-1)$, exact because $\tilde c^2 = (\gamma-1)(\tilde h - \frac12 \tilde v_n^2)$):
+$$\mathbf R^{-1} = \begin{bmatrix}
+\frac{g \tilde v_n^2}{4} - \frac{\tilde v_n}{2\tilde c} & \frac{1}{2\tilde c} - \frac{g \tilde v_n}{2} & \frac{g}{2} \\
+1 - \frac{g \tilde v_n^2}{2} & g \tilde v_n & -g \\
+\frac{g \tilde v_n^2}{4} + \frac{\tilde v_n}{2\tilde c} & -\frac{1}{2\tilde c} - \frac{g \tilde v_n}{2} & \frac{g}{2}
+\end{bmatrix} \qquad g = \frac{\gamma - 1}{\tilde c^2}$$
+and the solution of the linearized Riemann problem at $x/t = 0$:
 $$\mathbf w^* = \begin{cases}
 \mathbf w_L & \lambda_3 > 0 \\
 \mathbf w_L + \delta \xi_3 \, \mathbf r_3 & \lambda_3 \le 0 < \lambda_2 \\

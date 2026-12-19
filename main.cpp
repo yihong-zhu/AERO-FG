@@ -1,9 +1,9 @@
-#include "Mesh.h"
+#include "mesh.h"
 
 #include <iostream>
 
 int main() {
-    std::function<BcType(double, double)> bcOf = [](double x, double y) {
+    std::function<BcType(double, double)> bcOf = [](double, double y) {
         if (y == 0) {
             return Wall;
         } else {
