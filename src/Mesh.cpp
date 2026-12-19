@@ -5,6 +5,7 @@
 #include <utility>
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 
 Mesh::Mesh(const Eigen::Matrix2Xd& xy, const Eigen::Matrix3Xi& tri, const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& bEdgeType, bool weightedLsq) : xy(xy), tri(tri) {
     nNode = xy.cols();
@@ -157,4 +158,94 @@ void Mesh::buildBoundary(const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& b
             isWall(q) = 1;
         }
     }
+}
+
+Mesh rectangularMesh(double x0, double x1, double y0, double y1, int nx, int ny, double yStretch,
+                     bool alternateDiagonals, std::function<BcType(double, double)> bcOf,
+                     bool weightedLsq) {
+    Eigen::Matrix2Xd xy(2, nx * ny);
+    Eigen::Matrix3Xi tri(3, 2 * (nx - 1) * (ny - 1));
+    Eigen::Matrix2Xi bEdge(2, 2 * (nx - 1) + 2 * (ny - 1));
+    Eigen::VectorXi bEdgeType(2 * (nx - 1) + 2 * (ny - 1));
+
+    // 1: y levels. Uniform uses the old rectangleNodes formula so the shock-tube mesh matches
+    // it bit for bit; stretched uses spacings dy0 * yStretch^j, with dy0 chosen so they sum to y1 - y0.
+    Eigen::VectorXd y(ny);
+    if (yStretch == 1.0) {
+        for (int j = 0; j < ny; j++) {
+            y(j) = y0 + (y1 - y0) * j / (ny - 1);
+        }
+    } else {
+        double dy = (y1 - y0) * (yStretch - 1) / (std::pow(yStretch, ny - 1) - 1);
+        y(0) = y0;
+        for (int j = 1; j < ny; j++) {
+            y(j) = y(j - 1) + dy;
+            dy *= yStretch;
+        }
+        y(ny - 1) = y1;   // remove accumulated round-off so the top edge lies exactly on y1
+    }
+
+    // nodes, numbered k = j*nx + i
+    for (int j = 0; j < ny; j++) {
+        for (int i = 0; i < nx; i++) {
+            xy.col(j * nx + i) << x0 + (x1 - x0) * i / (nx - 1), y(j);
+        }
+    }
+
+    // 2: triangles, two per quad with corners k, k+1, k+nx+1, k+nx
+    int t = 0;
+    for (int j = 0; j < ny - 1; j++) {
+        for (int i = 0; i < nx - 1; i++) {
+            int k = j * nx + i;
+            if (alternateDiagonals && (i + j) % 2 == 1) {
+                // diagonal k+1 -> k+nx
+                tri.col(t) << k, k + 1, k + nx;
+                tri.col(t + 1) << k + 1, k + nx + 1, k + nx;
+            } else {
+                // diagonal k -> k+nx+1
+                tri.col(t) << k, k + 1, k + nx + 1;
+                tri.col(t + 1) << k, k + nx + 1, k + nx;
+            }
+            t += 2;
+        }
+    }
+
+    // 3: boundary edges, counterclockwise (domain on the left): bottom, right, top, left
+    int b = 0;
+    for (int i = 0; i < nx - 1; i++) {
+        bEdge.col(b) << i, i + 1;
+        b++;
+    }
+    for (int j = 0; j < ny - 1; j++) {
+        bEdge.col(b) << j * nx + nx - 1, (j + 1) * nx + nx - 1;
+        b++;
+    }
+    for (int i = nx - 1; i > 0; i--) {
+        bEdge.col(b) << (ny - 1) * nx + i, (ny - 1) * nx + i - 1;
+        b++;
+    }
+    for (int j = ny - 1; j > 0; j--) {
+        bEdge.col(b) << j * nx, (j - 1) * nx;
+        b++;
+    }
+
+    for (int k = 0; k < bEdge.cols(); k++) {
+        Eigen::Vector2d mid = 0.5 * (xy.col(bEdge(0, k)) + xy.col(bEdge(1, k)));
+        bEdgeType(k) = bcOf(mid.x(), mid.y());
+    }
+
+    return Mesh(xy, tri, bEdge, bEdgeType, weightedLsq);
+}
+
+void Mesh::writeMesh(const std::string& filename) const {
+    std::ofstream file(filename, std::ios::binary);
+    if (!file){
+        std::cerr << "cannot open " << filename << "\n"; 
+        return; 
+    }
+    int nTri = tri.cols();
+    file.write(reinterpret_cast<const char*>(&nNode), sizeof(int));
+    file.write(reinterpret_cast<const char*>(&nTri), sizeof(int));
+    file.write(reinterpret_cast<const char*>(xy.data()), xy.size() * sizeof(double));
+    file.write(reinterpret_cast<const char*>(tri.data()), tri.size() * sizeof(int));
 }

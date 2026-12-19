@@ -1,6 +1,7 @@
 #pragma once
 
-#include<Eigen/Dense>
+#include <Eigen/Dense>
+#include <functional>
 
 enum BcType { Wall, FarField };                          // wall: no-slip if mu > 0, slip if mu = 0
 
@@ -33,8 +34,20 @@ public:
     // Constructor
     Mesh(const Eigen::Matrix2Xd& xy, const Eigen::Matrix3Xi& tri, const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& bEdgeType, bool weightedLsq = false);
 
+    // write mesh to file (for debugging)
+    void writeMesh(const std::string& filename) const;
+
 private:
     void buildDualCells();
     void buildBoundary(const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& bEdgeType);
     void buildLeastSquares(bool weightedLsq);
 };
+
+// Structured nx x ny nodes on [x0, x1] x [y0, y1], numbered k = j*nx + i, each quad split into two triangles.
+// yStretch: ratio of successive y-spacings (1 = uniform, > 1 clusters nodes toward y0).
+// alternateDiagonals: false splits every quad along k -> k+nx+1 (as the old medianDualGrid);
+//                     true flips the diagonal on every other quad (checkerboard).
+// bcOf(xMid, yMid): type of each boundary edge from its midpoint.
+Mesh rectangularMesh(double x0, double x1, double y0, double y1, int nx, int ny, double yStretch,
+                     bool alternateDiagonals, std::function<BcType(double, double)> bcOf,
+                     bool weightedLsq = false);
