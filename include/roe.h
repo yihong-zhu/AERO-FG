@@ -2,8 +2,9 @@
 
 #include <Eigen/Dense>
 #include "gas.h"
+#include <algorithm>
 
-inline Eigen::Vector4d roeFlux(const Eigen::Vector4d& VL, const Eigen::Vector4d& VR, const Eigen::Vector2d& n){
+inline Eigen::Vector4d roeFlux(const Eigen::Vector4d& VL, const Eigen::Vector4d& VR, const Eigen::Vector2d& n, bool entropyFix = false) {
     // V = [rho, u, v, p] is primitive variables
 
     Eigen::Vector3d wL, wR;
@@ -52,14 +53,30 @@ inline Eigen::Vector4d roeFlux(const Eigen::Vector4d& VL, const Eigen::Vector4d&
     Eigen::Vector3d dxi = Rinv * (wR - wL);
 
     Eigen::Vector3d w_star;
-    if (lambda3 > 0){
-        w_star = wL;
-    }else if (lambda2 > 0){
-        w_star = wL + dxi(2) * R.col(2);
-    }else if (lambda1 > 0){
-        w_star = wR - dxi(0) * R.col(0);
+    Eigen::Vector3d wLstar = wL + dxi(2) * R.col(2);
+    Eigen::Vector3d wRstar = wR - dxi(0) * R.col(0);
+
+    double cL = std::sqrt(gas::gamma * pL / rhoL);
+    double cR = std::sqrt(gas::gamma * pR / rhoR);
+    double delta3 = std::max({0.0, lambda3 - (unL - cL), (unR - cR) - lambda3});
+    double delta1 = std::max({0.0, lambda1 - (unL + cL), (unR + cR) - lambda1});
+
+    if(lambda2 > 0){ 
+        if(entropyFix && std::abs(lambda3) < delta3){
+            w_star = wL + 0.5 * dxi(2) * R.col(2);
+        }else if(lambda3 > 0){
+            w_star = wL;
+        }else{
+            w_star = wLstar;
+        }
     }else{
-        w_star = wR;
+        if(entropyFix && std::abs(lambda1) < delta1){
+            w_star = wR - 0.5 * dxi(0) * R.col(0);
+        }else if(lambda1 > 0){
+            w_star = wRstar;
+        }else{
+            w_star = wR;
+        }
     }
 
     double rho_star = w_star(0);

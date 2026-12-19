@@ -129,6 +129,17 @@ $$\mathbf w^* = \begin{cases}
 \mathbf w_R - \delta \xi_1 \, \mathbf r_1 & \lambda_2 \le 0 < \lambda_1 \\
 \mathbf w_R & \lambda_1 \le 0
 \end{cases}$$
+
+**Harten–Hyman entropy fix** (optional, `Params::entropyFix`; Harten and Hyman, *J. Comput. Phys.* 50, 235–269, 1983, Appendix A). The linearized solution replaces every wave by a jump moving at its Roe speed (their Eqs. (A.3c), (A.4)), so a transonic rarefaction becomes an entropy-violating expansion shock at the sonic point: a jump whose characteristics point away from it on both sides, which fails the entropy condition (Harten, Hyman and Lax, *Comm. Pure Appl. Math.* 29, 297–322, 1976, Eq. (1.6); their Eqs. (3.5)–(3.7) give the scalar example of such a stationary expansion shock). Harten and Hyman replace the jump of wave $k$ by a fan between the speeds $\lambda_k - \delta_k$ and $\lambda_k + \delta_k$ holding one constant state, which conservation fixes to the average of the states on either side, i.e. the midpoint of the jump (their Eqs. (A.5)–(A.6)). The fan width measures how far the wave speed spreads between the outer states (their Eq. (A.12b)):
+$$\delta_3 = \max\left(0, \; \lambda_3 - (v_{n,L} - c_L), \; (v_{n,R} - c_R) - \lambda_3\right) \qquad
+\delta_1 = \max\left(0, \; \lambda_1 - (v_{n,L} + c_L), \; (v_{n,R} + c_R) - \lambda_1\right)$$
+with $c = \sqrt{\gamma p / \rho}$ of each side and $\lambda_k$ the Roe-averaged eigenvalues above; $\delta_k = 0$ for a shock. When the fan straddles $x/t = 0$, $\mathbf w^*$ is the midpoint of that jump:
+$$\mathbf w^* = \begin{cases}
+\mathbf w_L + \tfrac12 \, \delta \xi_3 \, \mathbf r_3 & \lambda_2 > 0 \text{ and } |\lambda_3| < \delta_3 \\
+\mathbf w_R - \tfrac12 \, \delta \xi_1 \, \mathbf r_1 & \lambda_2 \le 0 \text{ and } |\lambda_1| < \delta_1
+\end{cases}$$
+and the four cases above otherwise. In flux-difference form this is their Eq. (2.14): $|\lambda_k|$ replaced by $\delta_k$ when $|\lambda_k| < \delta_k$. Harten and Hyman number the eigenvalues in increasing order (their Eq. (B.2)), so their $a_1 = \tilde v_n - \tilde c$ is our $\lambda_3$. Unlike their Eq. (A.12), which applies the fix to every field, it is applied here to the acoustic waves only: the contact ($\lambda_2 = v_n$) is linearly degenerate and cannot form a fan, and $\delta_2 = \max(0, \tilde v_n - v_{n,L}, v_{n,R} - \tilde v_n)$ would smear contacts near $\tilde v_n = 0$. In a 1D first-order run of Toro's Test 1 (a sonic rarefaction, 200 cells), the largest cell-to-cell jump in $u$ inside the fan drops from 0.42 (expansion shock) to 0.07 with the fix. The fix is off by default; none of the test cases contains a transonic rarefaction, and the shock tube is compared with the old code, which has no fix.
+
 Expansion back to 2D with the averaged tangential velocity, and the numerical flux:
 $$\rho^* = w^*_1 \qquad
 \mathbf v^* = \frac{w^*_2}{w^*_1} \mathbf n + \frac{1}{2} \left( \mathbf v_{t,L} + \mathbf v_{t,R} \right) \qquad

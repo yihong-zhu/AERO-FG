@@ -1,6 +1,5 @@
-CA-AA214*
 docs/
 tests/
 main
 output/
-ref/meshview.pdf
+*.pdf

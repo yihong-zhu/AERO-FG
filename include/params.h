@@ -16,6 +16,7 @@ struct Params{
     double beta = 1.0/3.0; // upwind parameter, like in AERO-F
     double K = 0.1; // Venkatakrishnan constant, K = 0.1 like in AERO-F
     bool weightedLsq = false; // weighted least squares if true, unweighted if false
+    bool entropyFix = false; // entropy fix for Roe flux if true (acoustic waves only, not applied to contact discontinuities), no entropy fix if false
 
     // time integration: RK2 with fixed dt, last step shortened to land on T;
     double dt = 1e-5; // time step size [s]
