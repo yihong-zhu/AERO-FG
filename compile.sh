@@ -1,0 +1,1 @@
+g++ -O3 -Wall -Wextra -fopenmp -Iinclude main.cpp src/Mesh.cpp -o main

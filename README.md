@@ -64,6 +64,15 @@ $$\|C_i\| = \sum_{\tau \ni i} \frac{|\tau|}{3} \qquad
 \nu^\circ_{ij} = \frac{\tilde\nu_{ij}}{\|\tilde\nu_{ij}\|_2} \qquad
 \tilde\nu_{ji} = -\tilde\nu_{ij}$$
 
+### Mesh Numbering
+The figure shows how `Mesh` numbers vertices, triangles, edges, and boundary half-edges, on the unit-square example of `main.cpp` (script: `ref/meshNumbering.py`).
+- **Vertices** $i$ are the columns of `xy`; **triangles** $t$ are the columns of `tri`; the dual cell $C_i$ belongs to vertex $i$.
+- **Edges** $e$ (columns of `edge`) are numbered in the order they are first met while looping over the triangles and their local edges $(0,1), (1,2), (2,0)$. Each edge is stored once as $[i, j]$ with $i < j$, and `nu.col(e)` $= \tilde\nu_{ij}$ points from $C_i$ into $C_j$ (outward for $C_i$, inward for $C_j$).
+- **Boundary half-edges** $b$: boundary edge $k$ (column $k$ of `bEdge`, traversed counterclockwise, $p \to q$) gives half-edge $2k$ to vertex $p$ and $2k+1$ to vertex $q$; both carry the same outward `bNu` $= \tfrac12 (\Delta y, -\Delta x)$.
+- Closure: for every $C_i$, $\sum_{e: i = \text{edge}(0,e)} \tilde\nu_e - \sum_{e: i = \text{edge}(1,e)} \tilde\nu_e + \sum_{b: \text{bNode}(b) = i} \text{bNu}_b = 0$.
+
+![mesh numbering](ref/meshNumbering.png)
+
 ### Semi-Discrete Form
 Integrating over $C_i$, applying the divergence theorem, and using one quadrature point at $M_{ij}$ on each cell edge (slides 52–56) gives
 $$\frac{d \mathbf U_i}{dt} = \mathbf L_i(\mathbf U) = -\frac{1}{\|C_i\|} \left[ \sum_{j \in \mathcal N(i)} \left( \hat{\mathbf F}^c_{ij} - \hat{\mathbf F}^v_{ij} \right) + \sum_{b \in \partial C_i \cap \partial \Omega} \hat{\mathbf F}_b \, l_b \right]$$
@@ -128,8 +137,7 @@ $\tau$ and $\mathbf q$ are evaluated from these gradients, $u, v$ in the energy 
 $$\hat{\mathbf F}^v_{ij} = \mathbf F^v \cdot \tilde\nu_{ij}$$
 
 ### Boundary Conditions
-- **Slip wall:** $\hat{\mathbf F}_b = (0, \; p_i \nu_{b,x}, \; p_i \nu_{b,y}, \; 0)^T$; no viscous boundary flux.
-- **No-slip adiabatic wall:** convective flux $\hat{\mathbf F}_b = (0, \; p_i \nu_{b,x}, \; p_i \nu_{b,y}, \; 0)^T$; no viscous boundary flux ($\mathbf q \cdot \nu_b = 0$, $\mathbf v = 0$). After each RK stage, set $\rho u = \rho v = 0$ at wall vertices (keeping $\rho$ and $\rho E$).
+- **Wall:** $\hat{\mathbf F}_b = (0, \; p_i \nu_{b,x}, \; p_i \nu_{b,y}, \; 0)^T$; no viscous boundary flux. If $\mu > 0$ the wall is no-slip and adiabatic: after each RK stage, set $\rho u = \rho v = 0$ at wall vertices (keeping $\rho$ and $\rho E$), which replaces the momentum equation there by $\mathbf v = 0$; then $\boldsymbol\tau \cdot \mathbf v = 0$ and $\mathbf q \cdot \nu_b = 0$, so the energy flux has no viscous part. If $\mu = 0$ this step is skipped, the viscous flux vanishes everywhere, and the same flux gives an inviscid slip wall.
 - **Far field:** Riemann flux between the vertex state and the far-field state, $\hat{\mathbf F}_b = \hat{\mathbf F}^c(\mathbf V_i, \mathbf V_\infty, \nu_b)$ (the Roe solver above with $\mathbf V^L = \mathbf V_i$, $\mathbf V^R = \mathbf V_\infty$, $\mathbf n = \nu_b$); $\mathbf V_\infty$ is the initial state at that vertex; viscous flux neglected.
 
 ### Time Integration
