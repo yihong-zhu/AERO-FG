@@ -42,6 +42,7 @@ void runVortex(const Mesh& mesh, int nx, double dt){
     }
 
     Solver solver(mesh, params, U0);
+    solver.V_outlet = Eigen::Vector4d(1.0, uinf, vinf, 1.0); // far-field primitive variables
     solver.writeParams(prefix + ".params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
     solver.run(0, prefix);
@@ -56,7 +57,7 @@ int main(){
     double y_min = -10.0;
     double y_max = 10.0;
 
-    auto bcOf = [](double, double) { return FarField; };
+    auto bcOf = [](double, double) { return Outlet; };
 
     for(int nx : {101, 201, 401}) {
         int ny = nx;

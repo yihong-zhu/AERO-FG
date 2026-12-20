@@ -29,6 +29,8 @@ void runShockTube(const Mesh& mesh, int nx, double dt){
     }
 
     Solver solver(mesh, params, U0);
+    solver.V_inlet = Eigen::Vector4d(1.0, 100.0, 0.0, 1e5); // left state
+    solver.V_outlet = Eigen::Vector4d(0.125, 50, 0.0, 1e4); // right state
     solver.writeParams(prefix + ".params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
     solver.run(0, prefix);
@@ -38,8 +40,10 @@ int main(){
     std::cout << "OpenMP threads: " << omp_get_max_threads() << "\n";
 
     auto bcOf = [](double x, double) {
-        if (std::abs(x) > 10 - 1e-6) {
-            return FarField;
+        if (x < -10 + 1e-6) {
+            return Inlet;
+        }else if(x > 10 - 1e-6){
+            return Outlet;
         }
         return Wall;
     };

@@ -3,6 +3,8 @@
 #include "gas.h"
 #include "roe.h"
 #include "viscous.h"
+#include "farfield.h"
+
 #include <Eigen/Dense>
 #include <algorithm>
 #include <fstream>
@@ -11,11 +13,7 @@
 #include <sstream>
 
 Solver::Solver(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0) : mesh(mesh), params(params), U(U0) {
-    Eigen::Matrix4Xd V0 = primitives(U0);
-    Vff.resize(4, mesh.nBFace);
-    for(int b=0; b<mesh.nBFace; b++){
-        Vff.col(b) = V0.col(mesh.bNode(b));
-    }
+    // empty constructor, which is intended. It just takes in the mesh, params, and initial condition U0, and initializes the Solver object.
 }
 
 Eigen::Matrix4Xd Solver::primitives(const Eigen::Matrix4Xd& U) const{
@@ -206,12 +204,14 @@ void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r) c
     for(int b=0; b<mesh.nBFace; b++){
         int i = mesh.bNode(b);
         Eigen::Vector2d nub = mesh.bNu.col(b);
+        double len = nub.norm();
 
         if(mesh.bType(b) == Wall){ // wall boundary
             r.col(i) += Eigen::Vector4d(0, V(3, i) * nub.x(), V(3, i) * nub.y(), 0); // wall flux carries pressure only
-        }else if(mesh.bType(b) == FarField){ // far-field boundary
-            double len = nub.norm();
-            r.col(i) += roeFlux(V.col(i), Vff.col(b), nub/len, params.entropyFix) * len; // far-field flux
+        }else if(mesh.bType(b) == Inlet){
+            r.col(i) += farFieldFlux(V.col(i), V_inlet, nub/len) * len;
+        }else if(mesh.bType(b) == Outlet){
+            r.col(i) += farFieldFlux(V.col(i), V_outlet, nub/len) * len;
         }
     }
 }
@@ -330,7 +330,10 @@ void Solver::writeParams(const std::string& filename) const {
          << "entropyFix = " << params.entropyFix << "\n"
          << "dt = " << params.dt << "\n"
          << "T = " << params.T << "\n"
-         << "nNode = " << mesh.nNode << "\n";
+         << "nNode = " << mesh.nNode << "\n"
+         << "\n"
+         << "V_inlet = " << V_inlet.transpose() << "\n"
+         << "V_outlet = " << V_outlet.transpose() << "\n";
 }
 
 double Solver::cfl(double dt) const {

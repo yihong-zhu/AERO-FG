@@ -4,6 +4,7 @@
 #include <string>
 #include "mesh.h"
 #include "params.h"
+#include <cmath>
 
 class Solver{
     public:
@@ -12,7 +13,8 @@ class Solver{
         Eigen::Matrix4Xd U; // conserved variables per node, 4 x nNode
         double t = 0.0; // current time
         double cfl(double dt) const; // compute the CFL number for a given dt
-        Eigen::Matrix4Xd Vff; // far-field primitive variables, 4 x nBFace
+        Eigen::Vector4d V_inlet = Eigen::Vector4d::Constant(NAN); // inlet primitive variables, 4 x 1
+        Eigen::Vector4d V_outlet = Eigen::Vector4d::Constant(NAN); // outlet primitive variables, 4 x 1
 
         Solver(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0);
 

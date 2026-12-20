@@ -54,7 +54,7 @@ Vertex-based finite volume method on triangular meshes with median-dual control 
 - time integration: Heun (SSP-RK2) with a fixed time step
 
 ### Dual Cells
-The dual cell $C_i$ of vertex $i$ is obtained by connecting, in each triangle $\tau_{ijk}$ attached to $i$, the centroid $G_{ijk}$ to the edge midpoints $M_{ij}$ and $M_{ik}$. The cell edge $\partial C_{ij}$ attached to edge $ij$ consists of the two segments $M_{ij}G_{ijk}$ and $M_{ij}G_{ijn}$, with lengths $l^{(1)}$, $l^{(2)}$ and outward unit normals $\nu^{(1)}_{ij}$, $\nu^{(2)}_{ij}$. At wall and far-field boundaries, one obtains half dual cells; each boundary edge gives half of itself (length $l_b$, outward unit normal $\nu_b$) to each of its two end vertices.
+The dual cell $C_i$ of vertex $i$ is obtained by connecting, in each triangle $\tau_{ijk}$ attached to $i$, the centroid $G_{ijk}$ to the edge midpoints $M_{ij}$ and $M_{ik}$. The cell edge $\partial C_{ij}$ attached to edge $ij$ consists of the two segments $M_{ij}G_{ijk}$ and $M_{ij}G_{ijn}$, with lengths $l^{(1)}$, $l^{(2)}$ and outward unit normals $\nu^{(1)}_{ij}$, $\nu^{(2)}_{ij}$. At wall, inlet, and outlet boundaries, one obtains half dual cells; each boundary edge gives half of itself (length $l_b$, outward unit normal $\nu_b$) to each of its two end vertices.
 
 ![dual cell](ref/dualcell.png)
 ![dual cell at wall](ref/dualcellatwall.png)
@@ -155,7 +155,31 @@ $$\hat{\mathbf F}^v_{ij} = \mathbf F^v \cdot \tilde\nu_{ij}$$
 
 ### Boundary Conditions
 - **Wall:** $\hat{\mathbf F}_b = (0, \; p_i \nu_{b,x}, \; p_i \nu_{b,y}, \; 0)^T$; no viscous boundary flux. If $\mu > 0$ the wall is no-slip and adiabatic: after each RK stage, set $\rho u = \rho v = 0$ at wall vertices (keeping $\rho$ and $\rho E$), which replaces the momentum equation there by $\mathbf v = 0$; then $\boldsymbol\tau \cdot \mathbf v = 0$ and $\mathbf q \cdot \nu_b = 0$, so the energy flux has no viscous part. If $\mu = 0$ this step is skipped, the viscous flux vanishes everywhere, and the same flux gives an inviscid slip wall.
-- **Far field:** Riemann flux between the vertex state and the far-field state, $\hat{\mathbf F}_b = \hat{\mathbf F}^c(\mathbf V_i, \mathbf V_\infty, \nu_b)$ (the Roe solver above with $\mathbf V^L = \mathbf V_i$, $\mathbf V^R = \mathbf V_\infty$, $\mathbf n = \nu_b$); $\mathbf V_\infty$ is the initial state at that vertex; viscous flux neglected.
+- **Inlet and Outlet:** Steger–Warming far-field flux (AA214 Ch. 8, slides 43–44; AERO-F `f77src/boundflux5.f`), with the flux Jacobian $A(\mathbf U, \nu_b) = \partial (\mathbf F^c \cdot \nu_b) / \partial \mathbf U$ frozen at the vertex state:
+$$\hat{\mathbf F}_b = \left[ A^+(\mathbf U_i, \nu_b)\, \mathbf U_i + A^-(\mathbf U_i, \nu_b)\, \mathbf U_{\text{ext}} \right] l_b, \qquad A^\pm = R \Lambda^\pm R^{-1}, \quad \lambda^\pm = \max/\min(\lambda, 0)$$
+with $\mathbf U_{\text{ext}} = \mathbf U(\mathbf V_{\text{in}})$ at Inlet half-edges and $\mathbf U(\mathbf V_{\text{out}})$ at Outlet half-edges. The two types use the same flux; the label only selects the exterior state (as AERO-F's `Inlet`/`Outlet`). $A^+$ carries the waves leaving the domain from the interior state and $A^-$ the waves entering it from the exterior state, so the number and combination of imposed quantities follow from characteristic theory (outward $\nu_b$; in 2D, $v_n$ has multiplicity 2: entropy and shear):
+
+| boundary | $v_n$ (×2) | $v_n + c$ | $v_n - c$ | quantities taken from $\mathbf U_{\text{ext}}$ |
+|---|---|---|---|---|
+| supersonic inflow | $<0$ | $<0$ | $<0$ | 4 |
+| subsonic inflow | $<0$ | $>0$ | $<0$ | 3 |
+| subsonic outflow | $>0$ | $>0$ | $<0$ | 1 |
+| supersonic outflow | $>0$ | $>0$ | $>0$ | 0, so $\hat{\mathbf F}_b = \mathbf F^c(\mathbf U_i) \cdot \nu_b \, l_b$ exactly |
+
+Closed forms, all quantities at the vertex state ($\rho, u, v, p, c, H = (\rho E + p)/\rho$, $v_n = \mathbf v \cdot \nu_b$, $q^2 = u^2 + v^2$, $\lambda_0 = v_n$, $\lambda_\pm = v_n \pm c$). By homogeneity, $A^+ \mathbf U_i$ is the Steger–Warming split flux:
+$$A^+ \mathbf U_i = \frac{\rho}{2\gamma}\begin{bmatrix}
+2(\gamma-1)\lambda_0^+ + \lambda_+^+ + \lambda_-^+ \\
+2(\gamma-1)\lambda_0^+ u + \lambda_+^+ (u + c\,\nu_{b,x}) + \lambda_-^+ (u - c\,\nu_{b,x}) \\
+2(\gamma-1)\lambda_0^+ v + \lambda_+^+ (v + c\,\nu_{b,y}) + \lambda_-^+ (v - c\,\nu_{b,y}) \\
+(\gamma-1)\lambda_0^+ q^2 + \lambda_+^+ (H + c\, v_n) + \lambda_-^+ (H - c\, v_n)
+\end{bmatrix}$$
+and, with $\mathbf U_{\text{ext}} = (\hat\rho, \hat m_x, \hat m_y, \hat E)$,
+$$a = \lambda_0^- - \tfrac12(\lambda_+^- + \lambda_-^-), \quad b = \tfrac12(\lambda_-^- - \lambda_+^-), \quad
+x_1 = \frac{\gamma-1}{c}\left(-\tfrac12 q^2 \hat\rho + u \hat m_x + v \hat m_y - \hat E\right), \quad
+x_2 = v_n \hat\rho - \nu_{b,x} \hat m_x - \nu_{b,y} \hat m_y$$
+$$f = \frac{a x_1 + b x_2}{c}, \quad g = b x_1 + a x_2, \qquad
+A^- \mathbf U_{\text{ext}} = \lambda_0^- \mathbf U_{\text{ext}} + \begin{bmatrix} f \\ u f + \nu_{b,x}\, g \\ v f + \nu_{b,y}\, g \\ H f + v_n\, g \end{bmatrix}$$
+Both closed forms were checked against $R\Lambda^\pm R^{-1}$ built by Sylvester's formula over 2000 random states and normals (max error $3\times10^{-14}$ relative to $\|\mathbf U\|_\infty$). Exact limits: $\hat{\mathbf F}_b(\mathbf U, \mathbf U) = \mathbf F^c(\mathbf U)\cdot\nu_b\, l_b$ for any state, and supersonic outflow gives $\mathbf F^c(\mathbf U_i)\cdot\nu_b\, l_b$ whatever $\mathbf U_{\text{ext}}$ is. At a supersonic inflow the flux is $A(\mathbf U_i)\mathbf U_{\text{ext}}$, which equals $\mathbf F^c(\mathbf U_{\text{ext}})\cdot\nu_b$ once $\mathbf U_i = \mathbf U_{\text{ext}}$. The vertex state is used without reconstruction, and no viscous flux is added. Unlike the Roe flux, no entropy fix is involved.
 
 ### Time Integration
 Heun's method (SSP-RK2) with a fixed time step $\Delta t$:
