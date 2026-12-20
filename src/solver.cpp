@@ -236,7 +236,7 @@ Eigen::Matrix4Xd Solver::computeResidual(const Eigen::Matrix4Xd& U) const {
 
     // Compute limiter if needed
     Eigen::Matrix4Xd phi = Eigen::Matrix4Xd::Ones(4, mesh.nNode);
-    if(params.secondOrder){
+    if(params.secondOrder && params.useLimiter){
         phi = limiter(V, gx, gy);
     }
 
@@ -324,6 +324,7 @@ void Solver::writeParams(const std::string& filename) const {
          << "mu = " << params.mu << "\n"
          << "secondOrder = " << params.secondOrder << "\n"
          << "beta = " << params.beta << "\n"
+         << "limiter = " << params.useLimiter << "\n"
          << "K = " << params.K << "\n"
          << "weightedLsq = " << params.weightedLsq << "\n"
          << "entropyFix = " << params.entropyFix << "\n"

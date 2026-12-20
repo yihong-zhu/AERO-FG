@@ -6,28 +6,15 @@
 #include <cmath>
 #include <omp.h>
 
-int main(){
-    std::cout << "OpenMP threads: " << omp_get_max_threads() << "\n";
-
-    int nx = 301;
-    int ny = 51;
-
-    auto bcOf = [](double x, double) {
-        if (std::abs(x) > 10 - 1e-6) {
-            return FarField;
-        }
-        return Wall;
-    };
-
-    Mesh mesh = rectangularMesh(-10, 10, -1, 1, nx, ny, 1.0, false, bcOf);
-    mesh.writeMesh("output/shockTube/shockTube_mesh.bin");
+void runShockTube(const Mesh& mesh, int nx, double dt){
+    std::string prefix = "output/shockTube/shockTube_nx" + std::to_string(nx);
 
     Params params;
-    params.mu = 0.0; // inviscid flow
-    params.secondOrder = true; // first-order scheme
+    params.mu = 0.0;
+    params.secondOrder = true;
     params.beta = 1.0/3.0;
     params.entropyFix = true;
-    params.dt = 1e-5;
+    params.dt = dt;
     params.T = 0.01;
 
     Eigen::Matrix4Xd U0(4, mesh.nNode);
@@ -42,10 +29,32 @@ int main(){
     }
 
     Solver solver(mesh, params, U0);
-    solver.writeParams("output/shockTube/shockTube.params");
+    solver.writeParams(prefix + ".params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
-    solver.run(0, "output/shockTube/shockTube");
-    // solver.writeSolution("output/shockTube/shockTube.sol");
+    solver.run(0, prefix);
+}
+
+int main(){
+    std::cout << "OpenMP threads: " << omp_get_max_threads() << "\n";
+
+    auto bcOf = [](double x, double) {
+        if (std::abs(x) > 10 - 1e-6) {
+            return FarField;
+        }
+        return Wall;
+    };
+
+    for(int nx : {101, 201, 401, 801}) {
+        int ny = (nx - 1) / 10 + 1;
+        double dt = 3e-5 * 100.0 / (nx - 1);
+
+        Mesh mesh = rectangularMesh(-10, 10, -1, 1, nx, ny, 1.0, false, bcOf);
+        mesh.writeMesh("output/shockTube/shockTube_nx" + std::to_string(nx) + "_mesh.bin");
+
+        runShockTube(mesh, nx, dt);
+
+        std::cout << "Finished shock tube simulation with nx = " << nx << std::endl;
+    }
 
     return 0;
 }

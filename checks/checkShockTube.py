@@ -76,16 +76,32 @@ if __name__ == '__main__':
 
     x, rho, u, P, T, contact, shockwave, EF_start, EF_end, rhoL, PL = analyticalShockTube(x, N, T, PL, rhoL, uL, cL, PR, rhoR, uR, cR)
 
-    xy, tri = read_mesh('../output/shockTube/shockTube_mesh.bin')
-    t, V = read_solution('../output/shockTube/shockTube.sol')
+    nx = np.array([101, 201, 401, 801])
+    L1_error = np.zeros(len(nx))
+    for i in range(len(nx)):
+        n = nx[i]
+        xy, tri = read_mesh(f'../output/shockTube/shockTube_nx{n}_mesh.bin')
+        t, V = read_solution(f'../output/shockTube/shockTube_nx{n}.sol')
 
-    # extract solution along y=0
-    mask = np.abs(xy[:, 1]) < 1e-6
-    V_mid = V[mask, :]
-    x_mid = xy[mask, 0]
-    rho_mid = V_mid[:, 0]
-    u_mid = V_mid[:, 1]
-    P_mid = V_mid[:, 3]
+        # extract solution along y=0
+        mask = np.abs(xy[:, 1]) < 1e-6
+        V_mid = V[mask, :]
+        x_mid = xy[mask, 0]
+        rho_mid = V_mid[:, 0]
+        u_mid = V_mid[:, 1]
+        P_mid = V_mid[:, 3]
+
+        # Calculate the L1 error
+        L1_error[i] = np.sum(np.abs(P_mid - np.interp(x_mid, x, P))) / len(x_mid)
+
+    # Check the convergence rate
+    convergence_rate = np.polyfit(np.log(nx), np.log(L1_error), 1)[0]
+    print(f'Convergence rate: {convergence_rate:.2f}')
+    plt.figure()
+    plt.loglog(nx[:i+1], L1_error[:i+1], 'o-', linewidth=2)
+    plt.xlabel('Number of cells', fontsize=13)
+    plt.ylabel('L1 Error of Pressure', fontsize=13)
+    plt.savefig(f'checkShockTube_L1_error_{n}.pdf', bbox_inches='tight')
 
     ## Plot the results
     dashlinewidth = 2

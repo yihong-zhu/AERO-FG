@@ -14,6 +14,7 @@ struct Params{
     // spatial scheme
     bool secondOrder = true; // second-order scheme if true, first-order (constant reconstruction) if false, also no limiter for first-order scheme
     double beta = 1.0/3.0; // upwind parameter, like in AERO-F
+    bool useLimiter = true; // apply Venkatakrishnan limiter if true, no limiter if false
     double K = 0.1; // Venkatakrishnan constant, K = 0.1 like in AERO-F
     bool weightedLsq = false; // weighted least squares if true, unweighted if false
     bool entropyFix = false; // entropy fix for Roe flux if true (acoustic waves only, not applied to contact discontinuities), no entropy fix if false
