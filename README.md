@@ -5,13 +5,13 @@ This is a 2D finite volume solver for the compressible Navier-Stokes equations.
 - Python 3.x (for postprocessing scripts)
 - C++17 compiler and the eigen library (for the solver)
 
-Example usage: 
+Usage: 
 ```bash
 # Create folders for the solver output
 mkdir -p output/shockTube/
 
-# Compile the shockTube case
-g++ -O3 -fopenmp -Wall -Wextra -Iinclude cases/shockTube.cpp src/mesh.cpp src/solver.cpp -o cases/shockTube
+# Compile all cases
+make -j 4
 
 # Runs the shockTube case
 # It outputs the solution, mesh, and parameters in the output/shockTube folder
@@ -25,6 +25,8 @@ python checkShockTube.py
 ## Example Cases
 - Shock Tube Problem: `cases/shockTube.cpp`
 - Supersonic Flow inside a ramp intake: `cases/ramp.cpp`
+- Isentropic vortex advection: `cases/isentropicVortex.cpp`
+- Low Mach viscous flow over a flat plate: `cases/flatPlate.cpp`
 
 ## Solver Details
 The solver settings are found in `include/params.h`. 
