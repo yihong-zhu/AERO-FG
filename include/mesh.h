@@ -52,3 +52,10 @@ private:
 Mesh rectangularMesh(double x0, double x1, double y0, double y1, int nx, int ny, double yStretch,
                      bool alternateDiagonals, std::function<BcType(double, double)> bcOf,
                      bool weightedLsq = false);
+
+// AA214 final-exam ramp channel (GridGen.m): nx x ny CELLS ((nx+1) x (ny+1) nodes) on x in [0, 4], flat top at
+// y = 1.5, bottom flat up to x = 0.5 and then rising at 8 degrees; each column squeezed linearly.
+// r: x-spacing ratio as in GridGen (1 = uniform): spacings dx (1 - i (1 - r) / nx), i = 1..nx, so the last
+//    spacing is r dx and last/first = r / (1 - (1 - r) / nx). Quads triangulated as in rectangularMesh.
+Mesh rampMesh(int nx, int ny, double r, bool alternateDiagonals, std::function<BcType(double, double)> bcOf,
+              bool weightedLsq = false);

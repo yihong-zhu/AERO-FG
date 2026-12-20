@@ -16,9 +16,10 @@ class Solver{
         Solver(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0);
 
         Eigen::Matrix4Xd computeResidual(const Eigen::Matrix4Xd& U) const; // dU_i/dt = -r_i / |C_i|
-        void timeStepping(); // one time step
-        void run(); // run until final time T
-        void writeSolution(const std::string& filename) const; // write solution to file
+        void timeStepping(double dt); // one time step
+        void run(int saveFreq = -1, const std::string& prefix = ""); // run until T; saveFreq > 0: prefix_NNNN.sol every saveFreq steps (initial, final included), 0: final only, -1: nothing
+        void writeSolution(const std::string& filename) const; // write solution to file (binary file)
+        void writeParams(const std::string& filename) const; // write parameters to file (plain text file)
 
         // building blocks of computeResidual
         Eigen::Matrix4Xd primitives(const Eigen::Matrix4Xd& U) const; // convert conserved variables to primitive variables

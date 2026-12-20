@@ -1,5 +1,11 @@
 docs/
 tests/
-main
+
 output/
 *.pdf
+
+verification/
+
+cases/ramp
+cases/shockTube
+

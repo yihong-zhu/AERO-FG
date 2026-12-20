@@ -160,39 +160,16 @@ void Mesh::buildBoundary(const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& b
     }
 }
 
-Mesh rectangularMesh(double x0, double x1, double y0, double y1, int nx, int ny, double yStretch,
-                     bool alternateDiagonals, std::function<BcType(double, double)> bcOf,
-                     bool weightedLsq) {
-    Eigen::Matrix2Xd xy(2, nx * ny);
+// Triangulates a structured nx x ny node grid with nodes numbered k = j*nx + i (any coordinates in xy):
+// two triangles per quad (k, k+1, k+nx+1, k+nx), boundary edges counterclockwise (domain on the left),
+// each boundary edge typed by bcOf at its midpoint. Shared by rectangularMesh and rampMesh.
+static Mesh meshFromStructuredGrid(const Eigen::Matrix2Xd& xy, int nx, int ny, bool alternateDiagonals,
+                           std::function<BcType(double, double)> bcOf, bool weightedLsq) {
     Eigen::Matrix3Xi tri(3, 2 * (nx - 1) * (ny - 1));
     Eigen::Matrix2Xi bEdge(2, 2 * (nx - 1) + 2 * (ny - 1));
     Eigen::VectorXi bEdgeType(2 * (nx - 1) + 2 * (ny - 1));
 
-    // 1: y levels. Uniform uses the old rectangleNodes formula so the shock-tube mesh matches
-    // it bit for bit; stretched uses spacings dy0 * yStretch^j, with dy0 chosen so they sum to y1 - y0.
-    Eigen::VectorXd y(ny);
-    if (yStretch == 1.0) {
-        for (int j = 0; j < ny; j++) {
-            y(j) = y0 + (y1 - y0) * j / (ny - 1);
-        }
-    } else {
-        double dy = (y1 - y0) * (yStretch - 1) / (std::pow(yStretch, ny - 1) - 1);
-        y(0) = y0;
-        for (int j = 1; j < ny; j++) {
-            y(j) = y(j - 1) + dy;
-            dy *= yStretch;
-        }
-        y(ny - 1) = y1;   // remove accumulated round-off so the top edge lies exactly on y1
-    }
-
-    // nodes, numbered k = j*nx + i
-    for (int j = 0; j < ny; j++) {
-        for (int i = 0; i < nx; i++) {
-            xy.col(j * nx + i) << x0 + (x1 - x0) * i / (nx - 1), y(j);
-        }
-    }
-
-    // 2: triangles, two per quad with corners k, k+1, k+nx+1, k+nx
+    // triangles, two per quad with corners k, k+1, k+nx+1, k+nx
     int t = 0;
     for (int j = 0; j < ny - 1; j++) {
         for (int i = 0; i < nx - 1; i++) {
@@ -210,7 +187,7 @@ Mesh rectangularMesh(double x0, double x1, double y0, double y1, int nx, int ny,
         }
     }
 
-    // 3: boundary edges, counterclockwise (domain on the left): bottom, right, top, left
+    // boundary edges, counterclockwise (domain on the left): bottom, right, top, left
     int b = 0;
     for (int i = 0; i < nx - 1; i++) {
         bEdge.col(b) << i, i + 1;
@@ -235,6 +212,69 @@ Mesh rectangularMesh(double x0, double x1, double y0, double y1, int nx, int ny,
     }
 
     return Mesh(xy, tri, bEdge, bEdgeType, weightedLsq);
+}
+
+Mesh rectangularMesh(double x0, double x1, double y0, double y1, int nx, int ny, double yStretch,
+                     bool alternateDiagonals, std::function<BcType(double, double)> bcOf,
+                     bool weightedLsq) {
+    // y levels. Uniform uses the old rectangleNodes formula so the shock-tube mesh matches
+    // it bit for bit; stretched uses spacings dy0 * yStretch^j, with dy0 chosen so they sum to y1 - y0.
+    Eigen::VectorXd y(ny);
+    if (yStretch == 1.0) {
+        for (int j = 0; j < ny; j++) {
+            y(j) = y0 + (y1 - y0) * j / (ny - 1);
+        }
+    } else {
+        double dy = (y1 - y0) * (yStretch - 1) / (std::pow(yStretch, ny - 1) - 1);
+        y(0) = y0;
+        for (int j = 1; j < ny; j++) {
+            y(j) = y(j - 1) + dy;
+            dy *= yStretch;
+        }
+        y(ny - 1) = y1;   // remove accumulated round-off so the top edge lies exactly on y1
+    }
+
+    // nodes, numbered k = j*nx + i
+    Eigen::Matrix2Xd xy(2, nx * ny);
+    for (int j = 0; j < ny; j++) {
+        for (int i = 0; i < nx; i++) {
+            xy.col(j * nx + i) << x0 + (x1 - x0) * i / (nx - 1), y(j);
+        }
+    }
+
+    return meshFromStructuredGrid(xy, nx, ny, alternateDiagonals, bcOf, weightedLsq);
+}
+
+Mesh rampMesh(int nx, int ny, double r, bool alternateDiagonals,
+              std::function<BcType(double, double)> bcOf, bool weightedLsq) {
+    // AA214 final-exam GridGen.m with 0-based indices: nx x ny cells on [0, 4] x [0, 1.5].
+    // x-spacing varies linearly from dx (inlet) to r*dx (outlet), with dx such that the spacings sum to 4
+    const double length = 4.0;
+    const double height = 1.5;
+    const double rampStart = 0.5;
+    const double rampAngle = 8.0 * M_PI / 180.0;
+
+    Eigen::VectorXd x(nx + 1);
+    double dx = length / (nx - (nx + 1) / 2.0 * (1 - r));
+    x(0) = 0.0;
+    for (int i = 1; i <= nx; i++) {
+        x(i) = x(i - 1) + dx * (1 - i * (1 - r) / nx);
+    }
+
+    // uniform y levels, then each column squeezed linearly between the ramp surface and the flat top
+    Eigen::Matrix2Xd xy(2, (nx + 1) * (ny + 1));
+    for (int j = 0; j <= ny; j++) {
+        double yj = height * j / ny;
+        for (int i = 0; i <= nx; i++) {
+            double yBottom = 0.0;
+            if (x(i) >= rampStart) {
+                yBottom = (x(i) - rampStart) * std::tan(rampAngle);
+            }
+            xy.col(j * (nx + 1) + i) << x(i), yj + yBottom * (1 - yj / height);
+        }
+    }
+
+    return meshFromStructuredGrid(xy, nx + 1, ny + 1, alternateDiagonals, bcOf, weightedLsq);
 }
 
 void Mesh::writeMesh(const std::string& filename) const {

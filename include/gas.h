@@ -3,6 +3,9 @@
 #include "params.h"
 #include <Eigen/Dense>
 
+// V = (rho, u, v, p) 
+// U = (rho, rho u, rho v, rho E)
+
 inline Eigen::Vector4d prim2cons(const Eigen::Vector4d& V){
     double rho = V(0);
     double u = V(1);

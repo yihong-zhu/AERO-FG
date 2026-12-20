@@ -1,1 +1,7 @@
-g++ -O3 -Wall -Wextra -fopenmp -Iinclude main.cpp src/mesh.cpp -o main
+# ========== shockTube ==========
+g++ -O3 -fopenmp -Wall -Wextra -Iinclude cases/shockTube.cpp src/mesh.cpp src/solver.cpp -o cases/shockTube
+echo "Compiled cases/shockTube.cpp"
+
+# ========== ramp ==========
+g++ -O3 -fopenmp -Wall -Wextra -Iinclude cases/ramp.cpp src/mesh.cpp src/solver.cpp -o cases/ramp
+echo "Compiled cases/ramp.cpp"
