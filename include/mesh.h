@@ -32,6 +32,10 @@ public:
     // least squares
     Eigen::Matrix4Xd Minv;                               // M_i^{-1}, M_i = sum_j w_ij^2 dx_ij dx_ij^T, 4 x nNode
 
+    // node-to-edge connectivity list (CSR)
+    Eigen::VectorXi nodeEdgeStart;                       // nNode + 1
+    Eigen::VectorXi nodeEdge;                            // 2 nEdge
+
     // Constructor
     Mesh(const Eigen::Matrix2Xd& xy, const Eigen::Matrix3Xi& tri, const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& bEdgeType, bool weightedLsq = false);
 
@@ -40,6 +44,7 @@ public:
 
 private:
     void buildDualCells();
+    void buildNode2Edge();
     void buildBoundary(const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& bEdgeType);
     void buildLeastSquares(bool weightedLsq);
 };

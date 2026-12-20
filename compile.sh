@@ -9,3 +9,7 @@ echo "Compiled cases/ramp.cpp"
 # ========== isentropic Vortex ==========
 g++ -O3 -fopenmp -Wall -Wextra -Iinclude cases/isentropicVortex.cpp src/mesh.cpp src/solver.cpp -o cases/isentropicVortex
 echo "Compiled cases/isentropicVortex.cpp"
+
+# ========== flat plate ==========
+g++ -O3 -fopenmp -Wall -Wextra -Iinclude cases/flatPlate.cpp src/mesh.cpp src/solver.cpp -o cases/flatPlate
+echo "Compiled cases/flatPlate.cpp"

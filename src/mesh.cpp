@@ -21,6 +21,7 @@ Mesh::Mesh(const Eigen::Matrix2Xd& xy, const Eigen::Matrix3Xi& tri, const Eigen:
     edge.resize(2, nEdge);
 
     buildDualCells();
+    buildNode2Edge();
     buildLeastSquares(weightedLsq);
     buildBoundary(bEdge, bEdgeType);
 }
@@ -90,6 +91,38 @@ void Mesh::buildDualCells() {
 
     // diameter of a circle with the same area as the dual cell (local mesh size)
     h = (4.0 * area/M_PI).cwiseSqrt();
+}
+
+void Mesh::buildNode2Edge() {
+    // count the number of edges connected to each node
+    nodeEdgeStart.setZero(nNode + 1);
+    for(int e = 0; e < nEdge; e++) {
+        // get nodes i and j of the edge
+        int i = edge(0, e);
+        int j = edge(1, e);
+
+        // increment the count of edges for nodes i and j
+        nodeEdgeStart(i + 1)++;
+        nodeEdgeStart(j + 1)++;
+    }
+
+    for(int n=0; n<nNode; n++){
+        nodeEdgeStart(n + 1) += nodeEdgeStart(n); // cumulative sum to get starting indices
+    }
+
+    nodeEdge.resize(2 * nEdge);
+    Eigen::VectorXi next = nodeEdgeStart.head(nNode); // next index to fill for each node
+    for(int e=0; e<nEdge; e++){
+        int i = edge(0, e);
+        int j = edge(1, e);
+
+        nodeEdge(next(i)) = e; // add edge index to node i's list
+        nodeEdge(next(j)) = e; // add edge index to node j's list
+
+        // next(i)++ and next(j)++ also increment the next index for nodes i and j
+        next(i)++;
+        next(j)++;
+    }
 }
 
 void Mesh::buildLeastSquares(bool weightedLsq) {

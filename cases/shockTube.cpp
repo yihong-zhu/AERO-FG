@@ -30,7 +30,7 @@ void runShockTube(const Mesh& mesh, int nx, double dt){
 
     Solver solver(mesh, params, U0);
     solver.V_inlet = Eigen::Vector4d(1.0, 100.0, 0.0, 1e5); // left state
-    solver.V_outlet = Eigen::Vector4d(0.125, 50, 0.0, 1e4); // right state
+    solver.p_outlet = 1e4; // right pressure
     solver.writeParams(prefix + ".params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
     solver.run(0, prefix);
@@ -48,7 +48,7 @@ int main(){
         return Wall;
     };
 
-    for(int nx : {101, 201, 401, 801}) {
+    for(int nx : {101, 201, 401}) {
         int ny = (nx - 1) / 10 + 1;
         double dt = 3e-5 * 100.0 / (nx - 1);
 

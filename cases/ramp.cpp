@@ -37,7 +37,7 @@ int main(){
 
     Solver solver(mesh, params, U0);
     solver.V_inlet = Eigen::Vector4d(1.225, u0, 0.0, 1e5); // inlet primitive variables
-    solver.V_outlet = Eigen::Vector4d(1.225, u0, 0.0, 1e5); // outlet primitive variables
+    solver.p_outlet = 1e5; // outlet pressure
     solver.params.T = 0.06;
     solver.writeParams("output/ramp/ramp.params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;

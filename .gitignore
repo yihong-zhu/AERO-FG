@@ -9,5 +9,7 @@ verification/
 cases/ramp
 cases/shockTube
 cases/isentropicVortex
+cases/flatPlate
 
 FinalExam/
+build/

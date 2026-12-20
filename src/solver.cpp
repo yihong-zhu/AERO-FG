@@ -31,38 +31,36 @@ void Solver::lsqGradients(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen
     gx.setZero(4, mesh.nNode);
     gy.setZero(4, mesh.nNode);
 
-    // Loop over edges to compute the right hand side of the least squares system
-    for(int e=0; e<mesh.nEdge; e++){ // for each edge
-        int i = mesh.edge(0, e);
-        int j = mesh.edge(1, e);
-        Eigen::Vector2d dx = mesh.xy.col(j) - mesh.xy.col(i);
-        Eigen::Vector4d dV = V.col(j) - V.col(i);
-
-        // scale dV by the least squares weights if weightedLsq = true
-        if(params.weightedLsq) {
-            double dx_norm = dx.norm();
-            double w2 = 1.0 / (dx_norm * dx_norm * dx_norm * dx_norm);
-            dV *= w2;
-        }
-
-        gx.col(i) += dV * dx.x();
-        gx.col(j) += dV * dx.x();
-        gy.col(i) += dV * dx.y();
-        gy.col(j) += dV * dx.y();
-    }
-
-    // Apply Minv at each node now to get the gradients
     #pragma omp parallel for
     for(int n=0; n<mesh.nNode; n++){
-        // Get the Minv matrix at node n
+        // right hand side of the least squares system (b_x, b_y) for node n
+        Eigen::Vector4d bx = Eigen::Vector4d::Zero();
+        Eigen::Vector4d by = Eigen::Vector4d::Zero();
+
+        // We have a node2edge connectivity list, so we can loop over edges that belong to node n
+        for(int k=mesh.nodeEdgeStart(n); k<mesh.nodeEdgeStart(n+1); k++){
+            int e = mesh.nodeEdge(k); // edge index
+            int i = mesh.edge(0, e);
+            int j = mesh.edge(1, e);
+
+            Eigen::Vector2d dx = mesh.xy.col(j) - mesh.xy.col(i);
+            Eigen::Vector4d dV = V.col(j) - V.col(i);
+
+            // scale dV by the least squares weights if weightedLsq = true
+            if(params.weightedLsq) {
+                double dx_norm = dx.norm();
+                double w2 = 1.0 / (dx_norm * dx_norm * dx_norm * dx_norm);
+                dV *= w2;
+            }
+
+            // build right hand side for node n
+            bx += dV * dx.x();
+            by += dV * dx.y();
+        }
+
         Eigen::Matrix2d Minv_n = Eigen::Map<const Eigen::Matrix2d>(mesh.Minv.col(n).data());
-
-        // make copies of gx.col(n) and gy.col(n) before overwriting them
-        Eigen::Vector4d gx_n = gx.col(n);
-        Eigen::Vector4d gy_n = gy.col(n);
-
-        gx.col(n) = Minv_n(0,0) * gx_n + Minv_n(0,1) * gy_n;
-        gy.col(n) = Minv_n(1,0) * gx_n + Minv_n(1,1) * gy_n;
+        gx.col(n) = Minv_n(0,0) * bx + Minv_n(0,1) * by;
+        gy.col(n) = Minv_n(1,0) * bx + Minv_n(1,1) * by;
     }
 }
 
@@ -76,58 +74,55 @@ static double venkata(double d1, double d2, double eps2){
 
 Eigen::Matrix4Xd Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy) const{
     Eigen::Matrix4Xd phi = Eigen::Matrix4Xd::Ones(4, mesh.nNode); // initialize to 1
-
     Eigen::Matrix4Xd Vmax = V;
     Eigen::Matrix4Xd Vmin = V;
 
-    // loop over each edge to find the max and min of V for that cell
-    for(int e=0; e<mesh.nEdge; e++){
-        int i = mesh.edge(0, e);
-        int j = mesh.edge(1, e);
-
-        Vmax.col(i) = Vmax.col(i).cwiseMax(V.col(j));
-        Vmin.col(i) = Vmin.col(i).cwiseMin(V.col(j));
-
-        Vmax.col(j) = Vmax.col(j).cwiseMax(V.col(i));
-        Vmin.col(j) = Vmin.col(j).cwiseMin(V.col(i));
+    // max and min of V over each node and its neighbors (gather over the node's edges)
+    #pragma omp parallel for
+    for(int n=0; n<mesh.nNode; n++){
+        for(int k=mesh.nodeEdgeStart(n); k<mesh.nodeEdgeStart(n+1); k++){
+            int e = mesh.nodeEdge(k);
+            int m; // the other end of edge e
+            if (mesh.edge(0, e) == n) {
+                m = mesh.edge(1, e);
+            } else {
+                m = mesh.edge(0, e);
+            }
+            Vmax.col(n) = Vmax.col(n).cwiseMax(V.col(m));
+            Vmin.col(n) = Vmin.col(n).cwiseMin(V.col(m));
+        }
     }
 
-    // loop over each edge to compute the limiter
-    for(int e=0; e<mesh.nEdge; e++){
-        int i = mesh.edge(0, e);
-        int j = mesh.edge(1, e);
+    // phi_n = min over the edges of node n of the Venkatakrishnan function for node n's increment toward M_nm.
+    // Needs the complete Vmax/Vmin of node n only, so it can run after the loop above finishes
+    #pragma omp parallel for
+    for(int n=0; n<mesh.nNode; n++){
+        double eps2 = params.K * mesh.h(n) * params.K * mesh.h(n) * params.K * mesh.h(n); // (Kh_n)^3
 
-        double eps2i = params.K * mesh.h(i) * params.K * mesh.h(i) * params.K * mesh.h(i); // (Kh_i)^3
-        double eps2j = params.K * mesh.h(j) * params.K * mesh.h(j) * params.K * mesh.h(j); // (Kh_j)^3
-
-        Eigen::Vector4d dV = V.col(j) - V.col(i);
-        Eigen::Vector2d dx = mesh.xy.col(j) - mesh.xy.col(i);
-
-        Eigen::Vector4d d2i = (0.5 - params.beta)*dV + params.beta * (gx.col(i)*dx.x() + gy.col(i)*dx.y());
-        Eigen::Vector4d d2j = -(0.5 - params.beta)*dV - params.beta * (gx.col(j)*dx.x() + gy.col(j)*dx.y());
-
-        // Compute the limiter using the venkata function
-        for(int k=0; k<4; k++){
-            // i end: node i's increment toward M_ij, node i's bounds, limits phi_i
-            if (d2i(k) != 0) {
-                double d1;
-                if (d2i(k) > 0) {
-                    d1 = Vmax(k, i) - V(k, i);
-                } else {
-                    d1 = Vmin(k, i) - V(k, i);
-                }
-                phi(k, i) = std::min(phi(k, i), venkata(d1, d2i(k), eps2i));
+        for(int k=mesh.nodeEdgeStart(n); k<mesh.nodeEdgeStart(n+1); k++){
+            int e = mesh.nodeEdge(k);
+            int m;
+            if (mesh.edge(0, e) == n) {
+                m = mesh.edge(1, e);
+            } else {
+                m = mesh.edge(0, e);
             }
 
-            // j end: node j's increment toward M_ij, node j's bounds, limits phi_j
-            if (d2j(k) != 0) {
-                double d1;
-                if (d2j(k) > 0) {
-                    d1 = Vmax(k, j) - V(k, j);
-                } else {
-                    d1 = Vmin(k, j) - V(k, j);
+            // increment of the beta-MUSCL reconstruction from node n toward M_nm (d2i for n = i, d2j for n = j)
+            Eigen::Vector4d dV = V.col(m) - V.col(n);
+            Eigen::Vector2d dx = mesh.xy.col(m) - mesh.xy.col(n);
+            Eigen::Vector4d d2 = (0.5 - params.beta) * dV + params.beta * (gx.col(n) * dx.x() + gy.col(n) * dx.y());
+
+            for(int q=0; q<4; q++){
+                if (d2(q) != 0) {
+                    double d1;
+                    if (d2(q) > 0) {
+                        d1 = Vmax(q, n) - V(q, n);
+                    } else {
+                        d1 = Vmin(q, n) - V(q, n);
+                    }
+                    phi(q, n) = std::min(phi(q, n), venkata(d1, d2(q), eps2));
                 }
-                phi(k, j) = std::min(phi(k, j), venkata(d1, d2j(k), eps2j));
             }
         }
     }
@@ -191,28 +186,45 @@ void Solver::addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd
         F.col(e) = Fc - Fv; // total flux at edge e
     }
 
-    for(int e=0; e<mesh.nEdge; e++){
-        int i = mesh.edge(0, e);
-        int j = mesh.edge(1, e);
-
-        r.col(i) += F.col(e);
-        r.col(j) -= F.col(e);
+    #pragma omp parallel for
+    for(int n=0; n<mesh.nNode; n++){
+        for(int k=mesh.nodeEdgeStart(n); k<mesh.nodeEdgeStart(n+1); k++){
+            int e = mesh.nodeEdge(k);
+            if(mesh.edge(0, e) == n){
+                r.col(n) += F.col(e); // flux leaves node n
+            }else{
+                r.col(n) -= F.col(e); // flux enters node n
+            }
+        }
     }
 }
 
 void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r) const {
+    // per half-edge flux in parallel, then accumulate
+    Eigen::Matrix4Xd Fb(4, mesh.nBFace);
+    #pragma omp parallel for
     for(int b=0; b<mesh.nBFace; b++){
         int i = mesh.bNode(b);
         Eigen::Vector2d nub = mesh.bNu.col(b);
         double len = nub.norm();
 
         if(mesh.bType(b) == Wall){ // wall boundary
-            r.col(i) += Eigen::Vector4d(0, V(3, i) * nub.x(), V(3, i) * nub.y(), 0); // wall flux carries pressure only
+            Fb.col(b) = Eigen::Vector4d(0, V(3, i) * nub.x(), V(3, i) * nub.y(), 0); // wall flux carries pressure only
         }else if(mesh.bType(b) == Inlet){
-            r.col(i) += farFieldFlux(V.col(i), V_inlet, nub/len) * len;
+            Fb.col(b) = farFieldFlux(V.col(i), V_inlet, nub/len) * len;
         }else if(mesh.bType(b) == Outlet){
-            r.col(i) += farFieldFlux(V.col(i), V_outlet, nub/len) * len;
+            // pressure outlet: only the back pressure comes from outside (the one incoming acoustic wave);
+            // rho, u, v of the exterior state are the vertex's own, so a boundary layer leaves undisturbed
+            Eigen::Vector4d Vext = V.col(i);
+            Vext(3) = p_outlet; // set the exterior pressure to the specified outlet pressure
+            Fb.col(b) = farFieldFlux(V.col(i), Vext, nub/len) * len;
         }
+    }
+
+    // Now we have the fluxes for each boundary half-edge, we need to accumulate them to the corresponding nodes
+    for(int b=0; b<mesh.nBFace; b++){
+        int i = mesh.bNode(b);
+        r.col(i) += Fb.col(b);
     }
 }
 
@@ -333,7 +345,7 @@ void Solver::writeParams(const std::string& filename) const {
          << "nNode = " << mesh.nNode << "\n"
          << "\n"
          << "V_inlet = " << V_inlet.transpose() << "\n"
-         << "V_outlet = " << V_outlet.transpose() << "\n";
+         << "p_outlet = " << p_outlet << "\n";
 }
 
 double Solver::cfl(double dt) const {

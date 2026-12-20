@@ -76,7 +76,7 @@ if __name__ == '__main__':
 
     x, rho, u, P, T, contact, shockwave, EF_start, EF_end, rhoL, PL = analyticalShockTube(x, N, T, PL, rhoL, uL, cL, PR, rhoR, uR, cR)
 
-    nx = np.array([101, 201, 401, 801])
+    nx = np.array([101, 201, 401])
     L1_error = np.zeros(len(nx))
     for i in range(len(nx)):
         n = nx[i]

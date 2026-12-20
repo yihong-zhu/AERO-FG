@@ -16,7 +16,7 @@ void runVortex(const Mesh& mesh, int nx, double dt){
     params.entropyFix = true;
     params.dt = dt;
     params.T = 4.0; // run until t = 4.0 to see the vortex ends at x = 1.0
-    params.useLimiter = false; // apply Venkatakrishnan limiter for this case
+    params.useLimiter = false; // do not apply Venkatakrishnan limiter for this case
 
     // isentropic vortex parameters
     double x0 = -1.0;
@@ -42,7 +42,7 @@ void runVortex(const Mesh& mesh, int nx, double dt){
     }
 
     Solver solver(mesh, params, U0);
-    solver.V_outlet = Eigen::Vector4d(1.0, uinf, vinf, 1.0); // far-field primitive variables
+    solver.V_inlet = Eigen::Vector4d(1.0, uinf, vinf, 1.0); // far-field primitive variables
     solver.writeParams(prefix + ".params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
     solver.run(0, prefix);
@@ -57,7 +57,7 @@ int main(){
     double y_min = -10.0;
     double y_max = 10.0;
 
-    auto bcOf = [](double, double) { return Outlet; };
+    auto bcOf = [](double, double) { return Inlet; };
 
     for(int nx : {101, 201, 401}) {
         int ny = nx;
