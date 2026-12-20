@@ -266,7 +266,7 @@ void Solver::timeStepping(double dt){
 
 void Solver::run(int saveFreq, const std::string& prefix){
     // saveFreq > 0: snapshot every saveFreq steps, initial and final state included
-    // saveFreq = 0: final solution only
+    // saveFreq = 0: final solution only, written to prefix.sol
     // saveFreq = -1: nothing saved
     // files are prefix_0000.sol, prefix_0001.sol, ... numbered by snapshot (each file stores its own t)
     int snapshot = 0;
@@ -292,8 +292,11 @@ void Solver::run(int saveFreq, const std::string& prefix){
         }
     }
 
-    // final solution, unless the last step was already saved
-    if (saveFreq == 0 || (saveFreq > 0 && step % saveFreq != 0)) {
+    if (saveFreq == 0) {
+        // we have saveFreq == 0, so we only save the final solution to prefix.sol
+        writeSolution(prefix + ".sol");
+    }else if(saveFreq > 0 && step % saveFreq != 0){
+        // save the final solution, unless the last step was already saved
         save();
     }
 }
@@ -327,4 +330,38 @@ void Solver::writeParams(const std::string& filename) const {
          << "dt = " << params.dt << "\n"
          << "T = " << params.T << "\n"
          << "nNode = " << mesh.nNode << "\n";
+}
+
+double Solver::cfl(double dt) const {
+    // CFL = max_i dt/(2|C_i|) sum_j lambda_ij |nu_ij|, lambda = |v.n| + c, over edges and boundary half-edges.
+    // The 1/2 makes it reduce to (|u|+c) dt/dx on a 1D uniform mesh; first-order upwind + forward Euler
+    // (and so Heun) stays positive for CFL <= 1.
+    Eigen::Matrix4Xd V = primitives(U);
+    auto lambda = [&](int k, const Eigen::Vector2d& n) {
+        double c = std::sqrt(gas::gamma * V(3, k) / V(0, k));
+        return std::abs(V(1, k) * n.x() + V(2, k) * n.y()) + c;
+    };
+
+    Eigen::VectorXd sum = Eigen::VectorXd::Zero(mesh.nNode); // sum_j lambda_ij |nu_ij| per node
+
+    // interior edges, lambda_ij = max of the two nodal values; serial, since both ends are updated
+    for (int e = 0; e < mesh.nEdge; e++) {
+        int i = mesh.edge(0, e);
+        int j = mesh.edge(1, e);
+        double len = mesh.nu.col(e).norm();
+        Eigen::Vector2d n = mesh.nu.col(e) / len;
+        double lam = std::max(lambda(i, n), lambda(j, n));
+        sum(i) += lam * len;
+        sum(j) += lam * len;
+    }
+
+    // boundary half-edges, node's own value
+    for (int b = 0; b < mesh.nBFace; b++) {
+        int i = mesh.bNode(b);
+        double len = mesh.bNu.col(b).norm();
+        Eigen::Vector2d n = mesh.bNu.col(b) / len;
+        sum(i) += lambda(i, n) * len;
+    }
+
+    return dt * (sum.array() / (2.0 * mesh.area.array())).maxCoeff();
 }

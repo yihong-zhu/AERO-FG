@@ -35,5 +35,6 @@ int main(){
 
     Solver solver(mesh, params, U0);
     solver.params.T = 0.06;
+    std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
     solver.run(250, "output/ramp/ramp");
 }

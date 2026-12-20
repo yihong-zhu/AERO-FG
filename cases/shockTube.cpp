@@ -9,8 +9,8 @@
 int main(){
     std::cout << "OpenMP threads: " << omp_get_max_threads() << "\n";
 
-    int nx = 100;
-    int ny = 20;
+    int nx = 301;
+    int ny = 51;
 
     auto bcOf = [](double x, double) {
         if (std::abs(x) > 10 - 1e-6) {
@@ -24,9 +24,9 @@ int main(){
 
     Params params;
     params.mu = 0.0; // inviscid flow
-    params.secondOrder = false; // first-order scheme
-    params.beta = 1.0/2.0;
-    params.entropyFix = false;
+    params.secondOrder = true; // first-order scheme
+    params.beta = 1.0/3.0;
+    params.entropyFix = true;
     params.dt = 1e-5;
     params.T = 0.01;
 
@@ -43,8 +43,9 @@ int main(){
 
     Solver solver(mesh, params, U0);
     solver.writeParams("output/shockTube/shockTube.params");
-    solver.run();
-    solver.writeSolution("output/shockTube/shockTube.sol");
+    std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
+    solver.run(0, "output/shockTube/shockTube");
+    // solver.writeSolution("output/shockTube/shockTube.sol");
 
     return 0;
 }
