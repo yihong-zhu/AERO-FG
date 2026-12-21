@@ -3,6 +3,7 @@ from matplotlib import pyplot as plt
 from scipy.optimize import brentq
 
 from helper import read_mesh, read_solution
+from plotStyle import _OKABE_ITO, _set_publication_style
 
 y = 1.4   # gamma, read as a global inside analyticalShockTube
 
@@ -59,6 +60,7 @@ def analyticalShockTube(x, N, T, PL, rhoL, uL, cL, PR, rhoR, uR, cR):
     return x, rho, u, P, T, contact, shockwave, EF_start, EF_end, rhoL, PL
 
 if __name__ == '__main__':
+    _set_publication_style()
     ## Grid over [-10, 10]
     N = 10000
     x = np.linspace(-10, 10, N)
@@ -103,55 +105,27 @@ if __name__ == '__main__':
     plt.ylabel('L1 Error of Pressure', fontsize=13)
     plt.savefig(f'checkShockTube_L1_error_{n}.pdf', bbox_inches='tight')
 
-    ## Plot the results
-    dashlinewidth = 2
-    fig, axes = plt.subplots(3, 1, figsize=(8, 12), layout='constrained')
+    ## Plot the results: pressure on top, density below (same order as shockTube.mp4), nx = 401
+    fig, axes = plt.subplots(2, 1, figsize=(7.0, 4.6), sharex=True, layout='constrained')
+    exact = [P * 1e-3, rho]          # Pa -> kPa
+    simulated = [P_mid * 1e-3, rho_mid]
+    ylabels = [r'Pressure $p$ [kPa]', r'Density $\rho$ [kg/m$^3$]']
+    ylims = [(0, PL * 1.05e-3), (0, rhoL * 1.05)]
+    for k in range(2):
+        ax = axes[k]
+        # hollow markers below, exact line on top (zorder) so the exact solution stays visible through the 401 points
+        ax.plot(x_mid, simulated[k], 'o', color=_OKABE_ITO[0], markersize=3.5, markerfacecolor='white',
+                markeredgewidth=0.8, label=f'Simulation')
+        ax.plot(x, exact[k], 'k-', lw=1.5, zorder=3, label='Exact')
+        ax.axvline(EF_start, color=_OKABE_ITO[3], ls=':', lw=1.5, label='Expansion Head')
+        ax.axvline(EF_end, color=_OKABE_ITO[3], ls='--', lw=1.5, label='Expansion Tail')
+        ax.axvline(contact, color=_OKABE_ITO[2], ls='--', lw=1.5, label='Contact')
+        ax.axvline(shockwave, color=_OKABE_ITO[1], ls='--', lw=1.5, label='Shock')
+        ax.set_ylabel(ylabels[k])
+        ax.set_ylim(ylims[k])
+        ax.set_xlim(-10, 10)
+    axes[-1].set_xlabel(r'$x$ [m]')
+    axes[0].set_title(f'Sod Shock Tube, $t = {T * 1e3:g}$ ms')
+    axes[1].legend(loc='lower left', ncol=1, fontsize=9)
 
-    # Density
-    ax = axes[0]
-    ax.plot(x, rho, 'k-', linewidth=2, label='Density')
-    ax.plot(x_mid, rho_mid, 'ro-', markersize=4, label='Simulation')
-    ax.set_xlabel('$x$ (m)', fontsize=13)
-    ax.set_ylabel(r'$\rho$ (kg/m$^3$)', fontsize=13)
-    ax.axvline(contact, color='g', linestyle='--', linewidth=dashlinewidth, label='Contact')
-    ax.axvline(shockwave, color='r', linestyle='--', linewidth=dashlinewidth, label='Shockwave')
-    ax.axvline(EF_end, color='b', linestyle='--', linewidth=dashlinewidth, label='Expansion end')
-    ax.axvline(EF_start, color='b', linestyle=':', linewidth=dashlinewidth, label='Expansion start')
-    ax.set_title(f'Density at t = {T:g}', fontsize=18)
-    ax.minorticks_on()
-    ax.grid(which='both')
-    ax.set_ylim(0, rhoL * 1.05)
-    ax.legend(fontsize=14)
-
-    # Velocity
-    ax = axes[1]
-    ax.plot(x, u, 'k-', linewidth=2, label='u-Velocity')
-    ax.plot(x_mid, u_mid, 'ro-', markersize=4, label='Simulation')
-    ax.set_xlabel('$x$ (m)', fontsize=13)
-    ax.set_ylabel('$u$ (m/s)', fontsize=13)
-    ax.axvline(contact, color='g', linestyle='--', linewidth=dashlinewidth, label='Contact')
-    ax.axvline(shockwave, color='r', linestyle='--', linewidth=dashlinewidth, label='Shockwave')
-    ax.axvline(EF_end, color='b', linestyle='--', linewidth=dashlinewidth, label='Expansion end')
-    ax.axvline(EF_start, color='b', linestyle=':', linewidth=dashlinewidth, label='Expansion start')
-    ax.set_title(f'u-Velocity at t = {T:g}', fontsize=18)
-    ax.minorticks_on()
-    ax.grid(which='both')
-    ax.legend(fontsize=14)
-
-    # Pressure
-    ax = axes[2]
-    ax.plot(x, P, 'k-', linewidth=2, label='Pressure')
-    ax.plot(x_mid, P_mid, 'ro-', markersize=4, label='Simulation')
-    ax.set_xlabel('$x$ (m)', fontsize=13)
-    ax.set_ylabel('$P$ (N/m$^2$)', fontsize=13)
-    ax.axvline(contact, color='g', linestyle='--', linewidth=dashlinewidth, label='Contact')
-    ax.axvline(shockwave, color='r', linestyle='--', linewidth=dashlinewidth, label='Shockwave')
-    ax.axvline(EF_end, color='b', linestyle='--', linewidth=dashlinewidth, label='Expansion end')
-    ax.axvline(EF_start, color='b', linestyle=':', linewidth=dashlinewidth, label='Expansion start')
-    ax.set_title(f'Pressure at t = {T:g}', fontsize=18)
-    ax.minorticks_on()
-    ax.grid(which='both')
-    ax.set_ylim(0, PL * 1.05)
-    ax.legend(fontsize=14)
-
-    plt.savefig('checkShockTube.pdf', bbox_inches='tight')
+    plt.savefig('shocktube.png', dpi=450, bbox_inches='tight')
