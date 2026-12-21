@@ -41,5 +41,5 @@ int main(){
     solver.params.T = 0.06;
     solver.writeParams("output/ramp/ramp.params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
-    solver.run(250, "output/ramp/ramp");
+    solver.run(0, "output/ramp/ramp");
 }

@@ -64,8 +64,8 @@ x_reflect = ramp_start + height / np.tan(beta)
 
 # ---------- measured shock angle ----------
 xy, tri = read_mesh(output_dir + 'ramp_mesh.bin')
-snapshot_files = sorted(glob.glob(output_dir + 'ramp_[0-9][0-9][0-9][0-9].sol'))
-t, V = read_solution(snapshot_files[-1])
+snapshot_files = output_dir + 'ramp.sol'
+t, V = read_solution(snapshot_files)
 p = V[:, 3]
 
 # for y <= 1.2 the first crossing from the left is the incident shock: the reflected shock starts at
@@ -90,7 +90,7 @@ print(f'shock angle: measured {np.rad2deg(beta_measured):.3f} deg, exact {np.rad
 
 # ---------- figure ----------
 fig, ax = plt.subplots(figsize=(5.0, 2.4))
-image = ax.tripcolor(triangulation, p / p_inf, shading='gouraud', cmap='inferno')
+image = ax.tripcolor(triangulation, p / p_inf, shading='gouraud', cmap='plasma')
 # colorbar axes with the same height as the equal-aspect plot
 colorbar = fig.colorbar(image,cax=make_axes_locatable(ax).append_axes('right', size='3%', pad=0.08))
 colorbar.set_label(r'Pressure $p/p_\infty$')
@@ -102,8 +102,9 @@ ax.fill_between([ramp_start, 4.0], 0.0, [0.0, (4.0 - ramp_start) * np.tan(theta)
 ax.set_xlim(0.0, 4.0)
 ax.set_ylim(0.0, height)
 ax.set_aspect('equal')
-ax.set_xlabel(r'Position $x$')
-ax.set_ylabel(r'Position $y$')
+ax.set_xlabel(r'$x$')
+ax.set_ylabel(r'$y$')
 # legend above the axes: inside, it would cover the shock it labels
 ax.legend(loc='lower left', bbox_to_anchor=(0.0, 1.0), ncol=2, fontsize=8, borderaxespad=0.2)
-fig.savefig('checkRamp.pdf')
+# fig.savefig('checkRamp.pdf')
+fig.savefig('ramp.png', dpi=600)

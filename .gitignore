@@ -11,5 +11,5 @@ cases/shockTube
 cases/isentropicVortex
 cases/flatPlate
 
-FinalExam/
+*.mp4
 build/

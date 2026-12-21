@@ -22,15 +22,13 @@ void runShockTube(const Mesh& mesh, int nx, double dt){
         double x = mesh.xy(0, i);
 
         if (x < 0) {
-            U0.col(i) = prim2cons(Eigen::Vector4d(1.0, 100.0, 0.0, 1e5)); // left state
+            U0.col(i) = prim2cons(Eigen::Vector4d(1.0, 0.0, 0.0, 1e5)); // left state
         } else {
-            U0.col(i) = prim2cons(Eigen::Vector4d(0.125, 50, 0.0, 1e4)); // right state
+            U0.col(i) = prim2cons(Eigen::Vector4d(0.125, 0.0, 0.0, 1e4)); // right state
         }
     }
 
     Solver solver(mesh, params, U0);
-    solver.V_inlet = Eigen::Vector4d(1.0, 100.0, 0.0, 1e5); // left state
-    solver.p_outlet = 1e4; // right pressure
     solver.writeParams(prefix + ".params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
     solver.run(0, prefix);
@@ -41,9 +39,9 @@ int main(){
 
     auto bcOf = [](double x, double) {
         if (x < -10 + 1e-6) {
-            return Inlet;
+            return Wall;
         }else if(x > 10 - 1e-6){
-            return Outlet;
+            return Wall;
         }
         return Wall;
     };
@@ -52,7 +50,7 @@ int main(){
         int ny = (nx - 1) / 10 + 1;
         double dt = 3e-5 * 100.0 / (nx - 1);
 
-        Mesh mesh = rectangularMesh(-10, 10, -1, 1, nx, ny, 1.0, false, bcOf);
+        Mesh mesh = rectangularMesh(-10, 10, -1, 1, nx, ny, 1.0, true, bcOf);
         mesh.writeMesh("output/shockTube/shockTube_nx" + std::to_string(nx) + "_mesh.bin");
 
         runShockTube(mesh, nx, dt);

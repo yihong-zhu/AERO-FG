@@ -4,6 +4,8 @@ from scipy.optimize import brentq
 
 from helper import read_mesh, read_solution
 
+y = 1.4   # gamma, read as a global inside analyticalShockTube
+
 def analyticalShockTube(x, N, T, PL, rhoL, uL, cL, PR, rhoR, uR, cR):
 
     ## Exact Solution
@@ -57,8 +59,6 @@ def analyticalShockTube(x, N, T, PL, rhoL, uL, cL, PR, rhoR, uR, cR):
     return x, rho, u, P, T, contact, shockwave, EF_start, EF_end, rhoL, PL
 
 if __name__ == '__main__':
-    y = 1.4
-
     ## Grid over [-10, 10]
     N = 10000
     x = np.linspace(-10, 10, N)
@@ -66,12 +66,12 @@ if __name__ == '__main__':
 
     PL = 1e5 # N/m^2
     rhoL = 1 # kg/m^3
-    uL = 100 # m/s
+    uL = 0 # m/s
     cL = np.sqrt(y*PL/rhoL) # m/s
 
     PR = 1e4 # N/m^2
     rhoR = 0.125 # kg/m^3
-    uR = 50 # m/s
+    uR = 0 # m/s
     cR = np.sqrt(y*PR/rhoR) # m/s
 
     x, rho, u, P, T, contact, shockwave, EF_start, EF_end, rhoL, PL = analyticalShockTube(x, N, T, PL, rhoL, uL, cL, PR, rhoR, uR, cR)
