@@ -10,6 +10,7 @@ cases/ramp
 cases/shockTube
 cases/isentropicVortex
 cases/flatPlate
+cases/christmasTree
 
 *.mp4
 build/

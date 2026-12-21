@@ -12,7 +12,7 @@ CXXFLAGS = -std=c++17 -O3 -fopenmp -Wall -Wextra -Iinclude -MMD -MP
 LDFLAGS  = -fopenmp
 
 BUILD = build
-CASES = cases/shockTube cases/ramp cases/isentropicVortex cases/flatPlate
+CASES = cases/shockTube cases/ramp cases/isentropicVortex cases/flatPlate cases/christmasTree
 TESTS = tests/test_mesh tests/test_roe tests/test_viscous tests/test_gradient tests/test_limiter tests/test_solver tests/test_farfield
 SOLVER_OBJ = $(BUILD)/src/mesh.o $(BUILD)/src/solver.o
 # old verified code, the reference for test_roe
