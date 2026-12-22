@@ -199,9 +199,38 @@ void Solver::addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd
     }
 }
 
+// void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r) const {
+//     // per half-edge flux in parallel, then accumulate
+//     Eigen::Matrix4Xd Fb(4, mesh.nBFace);
+//     #pragma omp parallel for
+//     for(int b=0; b<mesh.nBFace; b++){
+//         int i = mesh.bNode(b);
+//         Eigen::Vector2d nub = mesh.bNu.col(b);
+//         double len = nub.norm();
+
+//         if(mesh.bType(b) == Wall){ // wall boundary
+//             Fb.col(b) = Eigen::Vector4d(0, V(3, i) * nub.x(), V(3, i) * nub.y(), 0); // wall flux carries pressure only
+//         }else if(mesh.bType(b) == Inlet){
+//             Fb.col(b) = farFieldFlux(V.col(i), V_inlet, nub/len) * len;
+//         }else if(mesh.bType(b) == Outlet){
+//             // pressure outlet: only the back pressure comes from outside (the one incoming acoustic wave);
+//             // rho, u, v of the exterior state are the vertex's own, so a boundary layer leaves undisturbed
+//             Eigen::Vector4d Vext = V.col(i);
+//             Vext(3) = p_outlet; // set the exterior pressure to the specified outlet pressure
+//             Fb.col(b) = farFieldFlux(V.col(i), Vext, nub/len) * len;
+//         }
+//     }
+
+//     // Now we have the fluxes for each boundary half-edge, we need to accumulate them to the corresponding nodes
+//     for(int b=0; b<mesh.nBFace; b++){
+//         int i = mesh.bNode(b);
+//         r.col(i) += Fb.col(b);
+//     }
+// }
+
 void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r) const {
-    // per half-edge flux in parallel, then accumulate
-    Eigen::Matrix4Xd Fb(4, mesh.nBFace);
+    Eigen::Matrix4Xd Fb(4, mesh.nBFace); // flux at boundary face
+    
     #pragma omp parallel for
     for(int b=0; b<mesh.nBFace; b++){
         int i = mesh.bNode(b);
@@ -222,9 +251,11 @@ void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r) c
     }
 
     // Now we have the fluxes for each boundary half-edge, we need to accumulate them to the corresponding nodes
-    for(int b=0; b<mesh.nBFace; b++){
-        int i = mesh.bNode(b);
-        r.col(i) += Fb.col(b);
+    #pragma omp parallel for
+    for(int i=0; i<mesh.nNode; i++){
+        for(int k=mesh.nodeBFaceStart(i); k<mesh.nodeBFaceStart(i+1); k++){
+            r.col(i) += Fb.col(mesh.nodeBFace(k));
+        }
     }
 }
 

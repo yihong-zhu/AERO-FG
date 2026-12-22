@@ -22,8 +22,9 @@ Mesh::Mesh(const Eigen::Matrix2Xd& xy, const Eigen::Matrix3Xi& tri, const Eigen:
 
     buildDualCells();
     buildNode2Edge();
-    buildLeastSquares(weightedLsq);
     buildBoundary(bEdge, bEdgeType);
+    buildNode2BFace();
+    buildLeastSquares(weightedLsq);
 }
 
 void Mesh::buildDualCells() {
@@ -190,6 +191,31 @@ void Mesh::buildBoundary(const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& b
             isWall(p) = 1;
             isWall(q) = 1;
         }
+    }
+}
+
+void Mesh::buildNode2BFace() {
+    // build node-to-boundary-face connectivity list (CSR)
+    // mirror the node-to-edge-face connectivity list (CSR)
+
+    // count the number of boundary faces connected to each node
+    nodeBFaceStart.setZero(nNode + 1);
+    for(int b = 0; b < nBFace; b++) {
+        int i = bNode(b);
+        // increment the count of edges for boundary faces of node i
+        nodeBFaceStart(i + 1)++;
+    }
+
+    for(int i=0; i<nNode; i++){
+        nodeBFaceStart(i + 1) += nodeBFaceStart(i); // cumulative sum to get starting indices
+    }
+
+    nodeBFace.resize(nBFace);
+    Eigen::VectorXi next = nodeBFaceStart.head(nNode); // next index to fill for each node
+    for(int b=0; b<nBFace; b++){
+        int i = bNode(b);
+        nodeBFace(next(i)) = b;
+        next(i)++;
     }
 }
 

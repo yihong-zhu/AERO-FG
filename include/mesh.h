@@ -35,6 +35,8 @@ public:
     // node-to-edge connectivity list (CSR)
     Eigen::VectorXi nodeEdgeStart;                       // nNode + 1
     Eigen::VectorXi nodeEdge;                            // 2 nEdge
+    Eigen::VectorXi nodeBFaceStart;                      // nNode + 1
+    Eigen::VectorXi nodeBFace;                           // nBFace
 
     // Constructor
     Mesh(const Eigen::Matrix2Xd& xy, const Eigen::Matrix3Xi& tri, const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& bEdgeType, bool weightedLsq = false);
@@ -46,6 +48,7 @@ private:
     void buildDualCells();
     void buildNode2Edge();
     void buildBoundary(const Eigen::Matrix2Xi& bEdge, const Eigen::VectorXi& bEdgeType);
+    void buildNode2BFace();
     void buildLeastSquares(bool weightedLsq);
 };
 
