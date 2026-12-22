@@ -3,8 +3,9 @@
 #include <Eigen/Dense>
 #include "params.h"
 #include "gas.h"
+#include "host_device.h"
 
-inline Eigen::Vector2d faceGradient(const Eigen::Vector2d& gradI, const Eigen::Vector2d& gradJ, double phiI, double phiJ, const Eigen::Vector2d& dx){
+HD inline Eigen::Vector2d faceGradient(const Eigen::Vector2d& gradI, const Eigen::Vector2d& gradJ, double phiI, double phiJ, const Eigen::Vector2d& dx){
     // central difference gradient along the edge connecting nodes i and j
     // using the least squares gradients at nodes i and j, and the difference in phi values at nodes i and j
     double L_ij = dx.norm();
@@ -14,7 +15,7 @@ inline Eigen::Vector2d faceGradient(const Eigen::Vector2d& gradI, const Eigen::V
     return grad_phi_bar - (grad_phi_bar.dot(t_ij) - (phiJ - phiI)/L_ij) * t_ij; 
 }
 
-inline Eigen::Vector4d viscousFlux(double u, double v, const Eigen::Vector2d& gradu, const Eigen::Vector2d& gradv, const Eigen::Vector2d& gradT, const Eigen::Vector2d& n, double mu){
+HD inline Eigen::Vector4d viscousFlux(double u, double v, const Eigen::Vector2d& gradu, const Eigen::Vector2d& gradv, const Eigen::Vector2d& gradT, const Eigen::Vector2d& n, double mu){
     double divu = gradu.x() + gradv.y();
     double tau_xx = 2 * mu * (gradu.x() - 1.0/3.0 * divu);
     double tau_xy = mu * (gradu.y() + gradv.x());
@@ -36,7 +37,7 @@ inline Eigen::Vector4d viscousFlux(double u, double v, const Eigen::Vector2d& gr
 }
 
 // gradT = (gradP - R * T * gradRho) / (rho * R)
-inline Eigen::Vector2d temperatureGradient(const Eigen::Vector4d& V, const Eigen::Vector2d& gradRho, const Eigen::Vector2d& gradP){
+HD inline Eigen::Vector2d temperatureGradient(const Eigen::Vector4d& V, const Eigen::Vector2d& gradRho, const Eigen::Vector2d& gradP){
     double T = temperature(V); // computed from ideal gas law
     return (gradP - gas::R * T * gradRho) / (V(0) * gas::R);
 }

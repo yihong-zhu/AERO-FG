@@ -4,8 +4,9 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <algorithm>
+#include "host_device.h"
 
-inline Eigen::Vector4d farFieldFlux(const Eigen::Vector4d& Vi, const Eigen::Vector4d& Vext, const Eigen::Vector2d& n) {
+HD inline Eigen::Vector4d farFieldFlux(const Eigen::Vector4d& Vi, const Eigen::Vector4d& Vext, const Eigen::Vector2d& n) {
     // Steger-Warming far-field flux A+(Ui) Ui + A-(Ui) Uext per unit length (notes.md, Inlet and Outlet;
     // AA214 Ch. 8 slides 43-44; AERO-F boundflux5). Jacobian frozen at the vertex state Vi; n = unit outward normal.
     // V = [rho, u, v, p] is primitive variables

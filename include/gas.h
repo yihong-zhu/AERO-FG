@@ -2,11 +2,12 @@
 
 #include "params.h"
 #include <Eigen/Dense>
+#include "host_device.h"
 
 // V = (rho, u, v, p) 
 // U = (rho, rho u, rho v, rho E)
 
-inline Eigen::Vector4d prim2cons(const Eigen::Vector4d& V){
+HD inline Eigen::Vector4d prim2cons(const Eigen::Vector4d& V){
     double rho = V(0);
     double u = V(1);
     double v = V(2);
@@ -17,7 +18,7 @@ inline Eigen::Vector4d prim2cons(const Eigen::Vector4d& V){
     return Eigen::Vector4d(rho, rho*u, rho*v, rhoE);
 }
 
-inline Eigen::Vector4d cons2prim(const Eigen::Vector4d& U){
+HD inline Eigen::Vector4d cons2prim(const Eigen::Vector4d& U){
     double rho = U(0);
     double u = U(1)/rho;
     double v = U(2)/rho;
@@ -28,14 +29,14 @@ inline Eigen::Vector4d cons2prim(const Eigen::Vector4d& U){
     return Eigen::Vector4d(rho, u, v, p);
 }
 
-inline double temperature(const Eigen::Vector4d& V){
+HD inline double temperature(const Eigen::Vector4d& V){
     double rho = V(0);
     double p = V(3);
 
     return p/(rho*gas::R);
 }
 
-inline Eigen::Vector4d normalFlux(const Eigen::Vector4d& V, const Eigen::Vector2d& n){
+HD inline Eigen::Vector4d normalFlux(const Eigen::Vector4d& V, const Eigen::Vector2d& n){
     // computes F \cdot n
     double rho = V(0);
     double u = V(1);

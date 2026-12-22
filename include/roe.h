@@ -3,8 +3,9 @@
 #include <Eigen/Dense>
 #include "gas.h"
 #include <algorithm>
+#include "host_device.h"
 
-inline Eigen::Vector4d roeFlux(const Eigen::Vector4d& VL, const Eigen::Vector4d& VR, const Eigen::Vector2d& n, bool entropyFix = false) {
+HD inline Eigen::Vector4d roeFlux(const Eigen::Vector4d& VL, const Eigen::Vector4d& VR, const Eigen::Vector2d& n, bool entropyFix = false) {
     // V = [rho, u, v, p] is primitive variables
 
     Eigen::Vector3d wL, wR;
