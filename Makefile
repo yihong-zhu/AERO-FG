@@ -20,7 +20,11 @@ SOLVER_OBJ = $(BUILD)/src/mesh.o $(BUILD)/src/solver.o
 NVCC      = nvcc
 GPU_ARCH  = sm_80
 NVCCFLAGS = -std=c++17 -O3 -arch=$(GPU_ARCH) --expt-relaxed-constexpr -diag-suppress 20012 -Iinclude
-GPU_TESTS = tests/test_gpu_physics tests/test_gpu_physics_nofma
+GPU_TESTS = tests/test_gpu_physics tests/test_gpu_physics_nofma tests/test_gpu_solver tests/test_gpu_solver_nofma
+GPU_OBJ       = $(BUILD)/src/mesh_gpu.o $(BUILD)/src/solver_gpu.o
+GPU_OBJ_NOFMA = $(BUILD)/nofma/src/mesh_gpu.o $(BUILD)/nofma/src/solver_gpu.o
+# GPU objects are few, so any header change rebuilds all of them (no nvcc dependency files)
+GPU_HEADERS   = $(wildcard include/*.h tests/*.h)
 
 all: $(CASES)
 tests: $(TESTS)
@@ -43,6 +47,22 @@ tests/test_gpu_physics: tests/test_gpu_physics.cu $(wildcard include/*.h)
 
 tests/test_gpu_physics_nofma: tests/test_gpu_physics.cu $(wildcard include/*.h)
 	$(NVCC) $(NVCCFLAGS) --fmad=false -DBITWISE $< -o $@
+
+# GPU executables: nvcc links the .cu objects with the g++-built solver objects (which need OpenMP).
+# The _nofma variant uses kernels compiled with --fmad=false, for bit-for-bit comparison with the CPU.
+tests/test_gpu_solver: $(BUILD)/tests/test_gpu_solver.o $(GPU_OBJ) $(SOLVER_OBJ)
+	$(NVCC) -arch=$(GPU_ARCH) -Xcompiler -fopenmp $^ -o $@
+
+tests/test_gpu_solver_nofma: $(BUILD)/nofma/tests/test_gpu_solver.o $(GPU_OBJ_NOFMA) $(SOLVER_OBJ)
+	$(NVCC) -arch=$(GPU_ARCH) -Xcompiler -fopenmp $^ -o $@
+
+$(BUILD)/%.o: %.cu $(GPU_HEADERS)
+	@mkdir -p $(dir $@)
+	$(NVCC) $(NVCCFLAGS) -c $< -o $@
+
+$(BUILD)/nofma/%.o: %.cu $(GPU_HEADERS)
+	@mkdir -p $(dir $@)
+	$(NVCC) $(NVCCFLAGS) --fmad=false -DBITWISE -c $< -o $@
 
 clean:
 	rm -rf $(BUILD) $(CASES) $(TESTS) $(GPU_TESTS)

@@ -4,6 +4,7 @@
 #include "roe.h"
 #include "viscous.h"
 #include "farfield.h"
+#include "limiter.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -62,14 +63,6 @@ void Solver::lsqGradients(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen
         gx.col(n) = Minv_n(0,0) * bx + Minv_n(0,1) * by;
         gy.col(n) = Minv_n(1,0) * bx + Minv_n(1,1) * by;
     }
-}
-
-inline double venkata(double d1, double d2, double eps2){
-    // assume d2 \neq 0, so we reach this function call
-    double num = d1*d1 + 2*d1*d2 + eps2;
-    double den = d1*d1 + 2*d2*d2 + d1*d2 + eps2;
-
-    return num / den;
 }
 
 Eigen::Matrix4Xd Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy) const{
