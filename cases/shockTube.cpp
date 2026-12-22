@@ -46,7 +46,7 @@ int main(){
         return Wall;
     };
 
-    for(int nx : {101, 201, 401}) {
+    for(int nx : {101, 201, 301, 401}) {
         int ny = (nx - 1) / 10 + 1;
         double dt = 3e-5 * 100.0 / (nx - 1);
 
