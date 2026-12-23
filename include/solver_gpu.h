@@ -19,4 +19,5 @@ class SolverGPU : public Solver{
         // building blocks on device pointers
         void primitivesGPU(const double* U, double* V) const;
         void lsqGradientsGPU(const double* V, double* gx, double* gy) const;
+        void limiterGPU(const double* V, const double* gx, const double* gy, double* phi);
 };

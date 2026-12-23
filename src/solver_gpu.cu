@@ -2,6 +2,7 @@
 #include "mesh_gpu.h"
 #include "cuda_check.h"
 #include "gas.h"
+#include "limiter.h"
 
 SolverGPU::SolverGPU(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0): Solver(mesh, params, U0) {
     d_mesh = uploadMesh(mesh); // copy everything from host to device
@@ -102,5 +103,77 @@ __global__ void gradientKernel(MeshGPU d_mesh, bool weightedLsq, const double* V
 
 void SolverGPU::lsqGradientsGPU(const double* V, double* gx, double* gy) const {
     gradientKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, params.weightedLsq, V, gx, gy);
+    CHECK_CUDA(cudaGetLastError());
+}
+
+__global__ void limiterMinMaxKernel(MeshGPU d_mesh, const double* V, double* Vmax, double* Vmin){
+    int n = blockIdx.x * blockDim.x + threadIdx.x; // each thread maps to a node
+
+    if(n < d_mesh.nNode){
+
+        Eigen::Map<Eigen::Vector4d> Vmax_n(Vmax + 4*n);
+        Eigen::Map<Eigen::Vector4d> Vmin_n(Vmin + 4*n);
+        Eigen::Map<const Eigen::Vector4d> V_n(V + 4*n);
+        Vmax_n = V_n;
+        Vmin_n = V_n;
+
+        for(int k = d_mesh.nodeEdgeStart[n]; k < d_mesh.nodeEdgeStart[n+1]; k++){
+            int e = d_mesh.nodeEdge[k];
+            int m; // the other end of edge e
+            if (d_mesh.edge[2*e] == n) {
+                m = d_mesh.edge[2*e+1];
+            } else {
+                m = d_mesh.edge[2*e];
+            }
+            Eigen::Map<const Eigen::Vector4d> V_m(V + 4*m);
+            Vmax_n = Vmax_n.cwiseMax(V_m);
+            Vmin_n = Vmin_n.cwiseMin(V_m);
+        }
+    }
+}
+
+__global__ void limiterPhiKernel(MeshGPU d_mesh, Params params, const double* V, const double* gx, const double* gy, const double* Vmax, const double* Vmin, double* phi){
+    int n = blockIdx.x * blockDim.x + threadIdx.x; // each thread maps to a node 
+
+    if(n < d_mesh.nNode){
+        double eps2 = params.K * d_mesh.h[n] * params.K * d_mesh.h[n] * params.K * d_mesh.h[n]; // (Kh_n)^3
+        Eigen::Map<Eigen::Vector4d> phi_n(phi + 4*n);
+        phi_n.setOnes();
+
+        for(int k = d_mesh.nodeEdgeStart[n]; k < d_mesh.nodeEdgeStart[n+1]; k++){
+            int e = d_mesh.nodeEdge[k];
+            int m; // the other end of edge e
+            if (d_mesh.edge[2*e] == n) {
+                m = d_mesh.edge[2*e+1];
+            } else {
+                m = d_mesh.edge[2*e];
+            }
+
+            Eigen::Vector2d dx = Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*m) - Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*n);
+            Eigen::Vector4d dV = Eigen::Map<const Eigen::Vector4d>(V + 4*m) - Eigen::Map<const Eigen::Vector4d>(V + 4*n);
+            Eigen::Vector4d d2 = (0.5 - params.beta) * dV + params.beta * (Eigen::Map<const Eigen::Vector4d>(gx + 4*n) * dx.x() + Eigen::Map<const Eigen::Vector4d>(gy + 4*n) * dx.y());
+
+            for(int q=0; q<4; q++){
+                if (d2(q) != 0) {
+                    double d1;
+                    if (d2(q) > 0) {
+                        // d1 = Vmax(q, n) - V(q, n);
+                        d1 = Vmax[4*n + q] - V[4*n + q];
+                    } else {
+                        // d1 = Vmin(q, n) - V(q, n);
+                        d1 = Vmin[4*n + q] - V[4*n + q];
+                    }
+                    phi[4*n + q] = std::min(phi[4*n + q], venkata(d1, d2(q), eps2));
+                }
+            }
+        }
+    }
+}
+
+void SolverGPU::limiterGPU(const double* V, const double* gx, const double* gy, double* phi) {
+    int nBlocks = (mesh.nNode + 255) / 256;
+    limiterMinMaxKernel<<<nBlocks, 256>>>(d_mesh, V, d_Vmax, d_Vmin);
+    CHECK_CUDA(cudaGetLastError());
+    limiterPhiKernel<<<nBlocks, 256>>>(d_mesh, params, V, gx, gy, d_Vmax, d_Vmin, phi);
     CHECK_CUDA(cudaGetLastError());
 }
