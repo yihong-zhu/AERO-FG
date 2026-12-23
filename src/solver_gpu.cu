@@ -7,6 +7,10 @@
 #include "viscous.h"
 #include "farfield.h"
 
+#include <iomanip>
+#include <sstream>
+#include <algorithm>
+
 SolverGPU::SolverGPU(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0): Solver(mesh, params, U0) {
     d_mesh = uploadMesh(mesh); // copy everything from host to device
 
@@ -308,4 +312,103 @@ void SolverGPU::addBoundaryFluxesGPU(const double* V, double* r){
     CHECK_CUDA(cudaGetLastError());
     boundaryGatherKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_Fb, r);
     CHECK_CUDA(cudaGetLastError());
+}
+
+void SolverGPU::computeResidualGPU(const double* U, double* r){
+    primitivesGPU(U, d_V);
+    lsqGradientsGPU(d_V, d_gx, d_gy);
+    if(params.secondOrder && params.useLimiter){
+        limiterGPU(d_V, d_gx, d_gy, d_phi);
+    }
+    addInteriorFluxesGPU(d_V, d_gx, d_gy, d_phi, r);   // overwrites r
+    addBoundaryFluxesGPU(d_V, r);                     // adds to r    
+}
+
+__global__ void stage1Kernel(int nNode, const double* area, double dt, const double* U, const double* r, double* Ustar){
+    int n = blockIdx.x * blockDim.x + threadIdx.x;
+    if(n < nNode){
+        for(int q=0; q<4; q++){
+            double L = -(r[4*n + q] / area[n]);
+            Ustar[4*n + q] = U[4*n + q] + dt * L;
+        }
+    }
+}
+
+__global__ void stage2Kernel(int nNode, const double* area, double dt, const double* Ustar, const double* r, double* U){
+    int n = blockIdx.x * blockDim.x + threadIdx.x;
+    if(n < nNode){
+        for(int q=0; q<4; q++){
+            double L = -(r[4*n + q] / area[n]);
+            U[4*n + q] = 0.5 * ((U[4*n + q] + Ustar[4*n + q]) + dt * L);
+        }
+    }
+}
+
+__global__ void noSlipKernel(MeshGPU d_mesh, double* U){
+    int n = blockIdx.x * blockDim.x + threadIdx.x;
+    if(n < d_mesh.nNode){
+        if(d_mesh.isWall[n]){ // set velocity to 0
+            U[4*n + 1] = 0;
+            U[4*n + 2] = 0;
+        }
+    }
+}
+
+void SolverGPU::timeStepping(double dt){
+    computeResidualGPU(d_U, d_r);
+    stage1Kernel<<<(mesh.nNode + 255) / 256, 256>>>(mesh.nNode, d_mesh.area, dt, d_U, d_r, d_Ustar);
+    CHECK_CUDA(cudaGetLastError());
+    if(params.mu > 0){
+        noSlipKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_Ustar);
+        CHECK_CUDA(cudaGetLastError());
+    }
+    computeResidualGPU(d_Ustar, d_r);
+    stage2Kernel<<<(mesh.nNode + 255) / 256, 256>>>(mesh.nNode, d_mesh.area, dt, d_Ustar, d_r, d_U);
+    CHECK_CUDA(cudaGetLastError());
+    if(params.mu > 0){
+        noSlipKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_U);
+        CHECK_CUDA(cudaGetLastError());
+    }
+
+    t += dt; // update time
+}
+
+void SolverGPU::run(int saveFreq, const std::string& prefix){
+    uploadU();
+    // saveFreq > 0: snapshot every saveFreq steps, initial and final state included
+    // saveFreq = 0: final solution only, written to prefix.sol
+    // saveFreq = -1: nothing saved
+    // files are prefix_0000.sol, prefix_0001.sol, ... numbered by snapshot (each file stores its own t)
+    int snapshot = 0;
+    auto save = [&]() {
+        std::ostringstream name;
+        name << prefix << "_" << std::setw(4) << std::setfill('0') << snapshot << ".sol";
+        downloadU();
+        writeSolution(name.str());
+        snapshot++;
+    };
+
+    if (saveFreq > 0) {
+        save();
+    }
+
+    int step = 0;
+    while(t < params.T - 1e-12){
+        double dt = std::min(params.dt, params.T - t); // adjust dt for the last step to land on T
+        timeStepping(dt);
+        step++;
+
+        if (saveFreq > 0 && step % saveFreq == 0) {
+            save();
+        }
+    }
+    downloadU();
+
+    if (saveFreq == 0) {
+        // we have saveFreq == 0, so we only save the final solution to prefix.sol
+        writeSolution(prefix + ".sol");
+    }else if(saveFreq > 0 && step % saveFreq != 0){
+        // save the final solution, unless the last step was already saved
+        save();
+    }
 }

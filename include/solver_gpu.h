@@ -22,4 +22,7 @@ class SolverGPU : public Solver{
         void limiterGPU(const double* V, const double* gx, const double* gy, double* phi);
         void addInteriorFluxesGPU(const double* V, const double* gx, const double* gy, const double* phi, double* r);
         void addBoundaryFluxesGPU(const double* V, double* r);
+        void computeResidualGPU(const double* U, double* r);
+        void timeStepping(double dt);
+        void run(int saveFreq = -1, const std::string& prefix = "");
 };

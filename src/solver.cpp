@@ -256,14 +256,17 @@ Eigen::Matrix4Xd Solver::computeResidual(const Eigen::Matrix4Xd& U) const {
 void Solver::timeStepping(double dt){
     // Perform a single time step
     Eigen::Matrix4Xd Un = U; // store the current solution
-    Eigen::Matrix4Xd L = -(computeResidual(Un).array().rowwise() / mesh.area.transpose().array()).matrix();
+
+    Eigen::Matrix4Xd r = computeResidual(Un);
+    Eigen::Matrix4Xd L = -(r.array().rowwise() / mesh.area.transpose().array()).matrix();
     Eigen::Matrix4Xd Ustar = Un + dt * L; // first stage of RK2
     if(params.mu > 0){
         applyNoSlip(Ustar); // enforce no-slip boundary condition for viscous flow
     }
-    L = -(computeResidual(Ustar).array().rowwise() / mesh.area.transpose().array()).matrix();
-    U = 0.5 * (Un + Ustar + dt * L); // update
 
+    r = computeResidual(Ustar);
+    L = -(r.array().rowwise() / mesh.area.transpose().array()).matrix();
+    U = 0.5 * (Un + Ustar + dt * L); // update
     if(params.mu > 0){
         applyNoSlip(U); // enforce no-slip boundary condition for viscous flow
     }
