@@ -20,4 +20,5 @@ class SolverGPU : public Solver{
         void primitivesGPU(const double* U, double* V) const;
         void lsqGradientsGPU(const double* V, double* gx, double* gy) const;
         void limiterGPU(const double* V, const double* gx, const double* gy, double* phi);
+        void addInteriorFluxesGPU(const double* V, const double* gx, const double* gy, const double* phi, double* r);
 };

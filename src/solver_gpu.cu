@@ -3,6 +3,8 @@
 #include "cuda_check.h"
 #include "gas.h"
 #include "limiter.h"
+#include "roe.h"
+#include "viscous.h"
 
 SolverGPU::SolverGPU(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0): Solver(mesh, params, U0) {
     d_mesh = uploadMesh(mesh); // copy everything from host to device
@@ -175,5 +177,95 @@ void SolverGPU::limiterGPU(const double* V, const double* gx, const double* gy, 
     limiterMinMaxKernel<<<nBlocks, 256>>>(d_mesh, V, d_Vmax, d_Vmin);
     CHECK_CUDA(cudaGetLastError());
     limiterPhiKernel<<<nBlocks, 256>>>(d_mesh, params, V, gx, gy, d_Vmax, d_Vmin, phi);
+    CHECK_CUDA(cudaGetLastError());
+}
+
+__global__ void edgeFluxKernel(MeshGPU d_mesh, Params params, const double* V, const double* gx, const double* gy, const double* phi, double* F){
+    int e = blockIdx.x * blockDim.x + threadIdx.x; // one thread per edge
+
+    if(e < d_mesh.nEdge){
+        int i = d_mesh.edge[2*e];
+        int j = d_mesh.edge[2*e + 1];
+
+        Eigen::Vector2d dx = Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*j) - Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*i);
+        Eigen::Vector2d nu = Eigen::Map<const Eigen::Vector2d>(d_mesh.nu + 2*e);
+        double len = nu.norm();
+        Eigen::Vector2d n = nu / len;
+        Eigen::Vector4d dV = Eigen::Map<const Eigen::Vector4d>(V + 4*j) - Eigen::Map<const Eigen::Vector4d>(V + 4*i);
+
+        Eigen::Vector4d VL, VR; 
+        Eigen::Map<const Eigen::Vector4d> V_i(V + 4*i);
+        Eigen::Map<const Eigen::Vector4d> V_j(V + 4*j);
+        Eigen::Map<const Eigen::Vector4d> phi_i(phi + 4*i);
+        Eigen::Map<const Eigen::Vector4d> phi_j(phi + 4*j);
+        Eigen::Map<const Eigen::Vector4d> gx_i(gx + 4*i);
+        Eigen::Map<const Eigen::Vector4d> gx_j(gx + 4*j);
+        Eigen::Map<const Eigen::Vector4d> gy_i(gy + 4*i);
+        Eigen::Map<const Eigen::Vector4d> gy_j(gy + 4*j); 
+
+        if(params.secondOrder){ 
+            // linear reconstruction with venkata limiter, second order scheme  
+            VL = V_i + (0.5 - params.beta) * dV + params.beta * phi_i.cwiseProduct(gx_i*dx.x() + gy_i*dx.y());
+            VR = V_j - (0.5 - params.beta) * dV - params.beta * phi_j.cwiseProduct(gx_j*dx.x() + gy_j*dx.y());
+        }else{ 
+            // constant reconstruction, first-order scheme
+            VL = V_i;
+            VR = V_j;
+        }
+
+        // convective flux
+        Eigen::Vector4d Fc = roeFlux(VL, VR, n, params.entropyFix) * len;
+
+        // viscous fluxes
+        Eigen::Vector4d Fv = Eigen::Vector4d::Zero();
+        if(params.mu > 0){
+            // nodal gradients, rows of gx/gy: 0 rho, 1 u, 2 v, 3 p
+            Eigen::Vector2d gradRhoI(gx_i(0), gy_i(0)), gradRhoJ(gx_j(0), gy_j(0));
+            Eigen::Vector2d gradUI(gx_i(1), gy_i(1)),   gradUJ(gx_j(1), gy_j(1));
+            Eigen::Vector2d gradVI(gx_i(2), gy_i(2)),   gradVJ(gx_j(2), gy_j(2));
+            Eigen::Vector2d gradPI(gx_i(3), gy_i(3)),   gradPJ(gx_j(3), gy_j(3));
+
+            // compute temperature gradients at nodes i and j
+            double TI = temperature(V_i);
+            double TJ = temperature(V_j);
+            Eigen::Vector2d gradTI = temperatureGradient(V_i, gradRhoI, gradPI);
+            Eigen::Vector2d gradTJ = temperatureGradient(V_j, gradRhoJ, gradPJ);
+
+            // edge-corrected gradients at the edge midpoint
+            Eigen::Vector2d gradu = faceGradient(gradUI, gradUJ, V_i(1), V_j(1), dx);
+            Eigen::Vector2d gradv = faceGradient(gradVI, gradVJ, V_i(2), V_j(2), dx);
+            Eigen::Vector2d gradT = faceGradient(gradTI, gradTJ, TI, TJ, dx);
+
+            double uAvg = 0.5 * (V_i(1) + V_j(1));
+            double vAvg = 0.5 * (V_i(2) + V_j(2));
+            Fv = viscousFlux(uAvg, vAvg, gradu, gradv, gradT, nu, params.mu); // use nu, need full length
+        }
+
+        Eigen::Map<Eigen::Vector4d>(F + 4*e) = Fc - Fv;
+    }
+}
+
+__global__ void fluxGatherKernel(MeshGPU d_mesh, const double* F, double* r){
+    int n = blockIdx.x * blockDim.x + threadIdx.x; // one thread per node
+
+    if(n < d_mesh.nNode){
+        Eigen::Vector4d r_n = Eigen::Vector4d::Zero();
+        for(int k=d_mesh.nodeEdgeStart[n]; k<d_mesh.nodeEdgeStart[n+1]; k++){
+            int e = d_mesh.nodeEdge[k];
+            if(d_mesh.edge[2*e] == n){
+                r_n += Eigen::Map<const Eigen::Vector4d>(F + 4*e); // flux leaves node n
+            }else{
+                r_n -= Eigen::Map<const Eigen::Vector4d>(F + 4*e); // flux enters node n
+            }
+        }
+        Eigen::Map<Eigen::Vector4d>(r + 4*n) = r_n;
+    }
+}
+
+void SolverGPU::addInteriorFluxesGPU(const double* V, const double* gx, const double* gy, const double* phi, double* r) {
+    // unlike the CPU version, overwrites r with the interior flux sum (computeResidual always starts from r = 0)
+    edgeFluxKernel<<<(mesh.nEdge + 255) / 256, 256>>>(d_mesh, params, V, gx, gy, phi, d_F);
+    CHECK_CUDA(cudaGetLastError());
+    fluxGatherKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_F, r);
     CHECK_CUDA(cudaGetLastError());
 }

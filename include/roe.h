@@ -51,7 +51,17 @@ HD inline Eigen::Vector4d roeFlux(const Eigen::Vector4d& VL, const Eigen::Vector
             1 - g * vn_tilde * vn_tilde/2, g * vn_tilde, -g,
             0.25 * g * vn_tilde * vn_tilde + 0.5 * vn_tilde / c_tilde, -1/(2*c_tilde) - 0.5 * g * vn_tilde, 0.5 * g;
 
-    Eigen::Vector3d dxi = Rinv * (wR - wL);
+    // Eigen::Vector3d dxi = Rinv * (wR - wL);
+
+    // need to write out dxi explicitly for cpu and gpu numbers to match bitwise
+    // dxi = Rinv * (wR - wL), written out so the summation order is fixed by the source. Eigen's SSE product
+    // (g++ host code) and its scalar path (device code) add the 3 terms in different orders, so results
+    // differed in the last bit and the CPU and GPU solvers were not bit-identical.
+    Eigen::Vector3d dw = wR - wL;
+    Eigen::Vector3d dxi;
+    for(int k = 0; k < 3; k++){
+        dxi(k) = Rinv(k, 0) * dw(0) + Rinv(k, 1) * dw(1) + Rinv(k, 2) * dw(2);
+    }
 
     Eigen::Vector3d w_star;
     Eigen::Vector3d wLstar = wL + dxi(2) * R.col(2);
