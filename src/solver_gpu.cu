@@ -380,9 +380,9 @@ __global__ void stage1Kernel(MeshGPU d_mesh, double mu, double dt, const double*
     int n = blockIdx.x * blockDim.x + threadIdx.x;
 
     if(n < d_mesh.nNode){
-        // one trip to global memory and grab U and Ustar first (make copies)
+        // one trip to global memory and grab U first (make a copy)
         const Eigen::Vector4d U_n = Eigen::Map<const Eigen::Vector4d>(U + 4*n);
-        Eigen::Vector4d Ustar_n = Eigen::Map<Eigen::Vector4d>(Ustar + 4*n);
+        Eigen::Vector4d Ustar_n; // stage 1 does not need Ustar_n
 
         for(int q=0; q<4; q++){
             double L = -(r[4*n + q] / d_mesh.area[n]);
@@ -404,7 +404,7 @@ __global__ void stage2Kernel(MeshGPU d_mesh, double mu, double dt, const double*
     
     if(n < d_mesh.nNode){
         // one trip to global memory and grab U and Ustar first (make copies)
-        Eigen::Vector4d U_n = Eigen::Map<Eigen::Vector4d>(U + 4*n);
+        Eigen::Vector4d U_n = Eigen::Map<Eigen::Vector4d>(U + 4*n); // stage 2 needs U_n in its computation. 
         const Eigen::Vector4d Ustar_n = Eigen::Map<const Eigen::Vector4d>(Ustar + 4*n);
 
         for(int q=0; q<4; q++){
