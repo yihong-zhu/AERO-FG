@@ -6,7 +6,8 @@ White line: simulated u/U = 0.99 contour; dashed line: Blasius 99% thickness del
 
 Figure plotFlatPlateField.pdf and .png (website).
 
-Run from checks/ after cases/flatPlate has written ../output/flatPlate/flatPlate_mesh.bin and _NNNN.sol.
+Run after cases/flatPlate (or _gpu) has written flatPlate_mesh.bin and flatPlate_NNNN.sol.
+Usage, from checks/: python plotFlatPlateField.py [cpu|gpu]   (reads ../output/flatPlate/<cpu|gpu>/, default cpu)
 """
 import glob
 
@@ -14,15 +15,15 @@ import numpy as np
 import matplotlib.tri as mtri
 from matplotlib import pyplot as plt
 
-from helper import read_mesh, read_solution
+from helper import read_mesh, read_solution, run_dir, figure_name
 from plotStyle import _set_publication_style
 _set_publication_style()
 
 u_inf = 0.3
 Re = 1e5   # based on the plate length L = 1
 
-xy, tri = read_mesh('../output/flatPlate/flatPlate_mesh.bin')
-t, V = read_solution(sorted(glob.glob('../output/flatPlate/flatPlate_[0-9][0-9][0-9][0-9].sol'))[-1])
+xy, tri = read_mesh(run_dir('flatPlate') + 'flatPlate_mesh.bin')
+t, V = read_solution(sorted(glob.glob(run_dir('flatPlate') + 'flatPlate_[0-9][0-9][0-9][0-9].sol'))[-1])
 triangulation = mtri.Triangulation(xy[:, 0], xy[:, 1], tri)
 
 fig, ax = plt.subplots(figsize=(6.0, 2.2), layout='constrained')
@@ -49,4 +50,4 @@ ax.set_ylabel(r'$y/L$')
 ax.legend(loc='upper left')
 
 # fig.savefig('plotFlatPlateField.pdf')
-fig.savefig('FlatPlateField.png', dpi=450)
+fig.savefig(figure_name('FlatPlateField.png'), dpi=450)

@@ -2,7 +2,7 @@ import numpy as np
 from matplotlib import pyplot as plt
 from scipy.optimize import brentq
 
-from helper import read_mesh, read_solution
+from helper import read_mesh, read_solution, run_dir, figure_name
 from plotStyle import _OKABE_ITO, _set_publication_style
 
 y = 1.4   # gamma, read as a global inside analyticalShockTube
@@ -82,8 +82,8 @@ if __name__ == '__main__':
     L1_error = np.zeros(len(nx))
     for i in range(len(nx)):
         n = nx[i]
-        xy, tri = read_mesh(f'../output/shockTube/shockTube_nx{n}_mesh.bin')
-        t, V = read_solution(f'../output/shockTube/shockTube_nx{n}.sol')
+        xy, tri = read_mesh(run_dir('shockTube') + f'shockTube_nx{n}_mesh.bin')
+        t, V = read_solution(run_dir('shockTube') + f'shockTube_nx{n}.sol')
 
         # extract solution along y=0
         mask = np.abs(xy[:, 1]) < 1e-6
@@ -103,7 +103,7 @@ if __name__ == '__main__':
     plt.loglog(nx[:i+1], L1_error[:i+1], 'o-', linewidth=2)
     plt.xlabel('Number of cells', fontsize=13)
     plt.ylabel('L1 Error of Pressure', fontsize=13)
-    plt.savefig(f'checkShockTube_L1_error_{n}.pdf', bbox_inches='tight')
+    plt.savefig(figure_name(f'checkShockTube_L1_error_{n}.pdf'), bbox_inches='tight')
 
     ## Plot the results: pressure on top, density below (same order as shockTube.mp4), nx = 401
     fig, axes = plt.subplots(2, 1, figsize=(7.0, 4.6), sharex=True, layout='constrained')
@@ -128,4 +128,4 @@ if __name__ == '__main__':
     axes[0].set_title(f'Sod Shock Tube, $t = {T * 1e3:g}$ ms')
     axes[1].legend(loc='lower left', ncol=1, fontsize=9)
 
-    plt.savefig('shocktube.png', dpi=450, bbox_inches='tight')
+    plt.savefig(figure_name('shocktube.png'), dpi=450, bbox_inches='tight')

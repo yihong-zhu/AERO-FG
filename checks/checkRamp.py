@@ -9,7 +9,8 @@ snapshot, and beta comes from a straight-line fit through them.
 Figure checkRamp.pdf: p/p_inf field with the exact incident shock (dashed) and the measured
 crossings (markers).
 
-Run from checks/ after cases/ramp has written ../output/ramp/ramp_mesh.bin and ../output/ramp/ramp_NNNN.sol.
+Run after cases/ramp (or cases/ramp_gpu) has written ramp_mesh.bin and ramp.sol.
+Usage, from checks/: python checkRamp.py [cpu|gpu]   (reads ../output/ramp/<cpu|gpu>/, default cpu)
 """
 import glob
 
@@ -18,12 +19,12 @@ import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from scipy.optimize import brentq
-from helper import read_mesh, read_solution
+from helper import read_mesh, read_solution, run_dir, figure_name
 
 from plotStyle import _OKABE_ITO, _set_publication_style
 _set_publication_style()
 
-output_dir = '../output/ramp/'
+output_dir = run_dir('ramp')
 gamma = 1.4
 
 # free stream and geometry of cases/ramp.cpp and rampMesh
@@ -107,4 +108,4 @@ ax.set_ylabel(r'$y$')
 # legend above the axes: inside, it would cover the shock it labels
 ax.legend(loc='lower left', bbox_to_anchor=(0.0, 1.0), ncol=2, fontsize=8, borderaxespad=0.2)
 # fig.savefig('checkRamp.pdf')
-fig.savefig('ramp.png', dpi=600)
+fig.savefig(figure_name('ramp.png'), dpi=600)

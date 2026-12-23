@@ -12,5 +12,9 @@ cases/isentropicVortex
 cases/flatPlate
 cases/christmasTree
 
+cases/*_gpu
+
 *.mp4
 build/
+
+checks/__pycache__

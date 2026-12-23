@@ -5,12 +5,13 @@ mesh sweep, with the observed rate between successive meshes. Expect about 2 wit
 
 Figure checkVortex.pdf: L1 error vs h with a slope-2 reference line.
 
-Run from checks/ after cases/isentropicVortex has written ../output/vortex/vortex_nx<N>.sol and _mesh.bin.
+Run after cases/isentropicVortex (or _gpu) has written vortex_nx<N>.sol and _mesh.bin.
+Usage, from checks/: python checkVortex.py [cpu|gpu]   (reads ../output/vortex/<cpu|gpu>/, default cpu)
 """
 import numpy as np
 from matplotlib import pyplot as plt
 
-from helper import read_mesh, read_solution
+from helper import read_mesh, read_solution, run_dir, figure_name
 from plotStyle import _OKABE_ITO, _set_publication_style
 _set_publication_style()
 
@@ -51,8 +52,8 @@ def exact_vortex(x, y, t):
 # mean over nodes = L1 norm / domain area on these uniform meshes, up to the boundary nodes (where the error is ~0)
 L1_error = np.zeros((len(nx), 4))
 for i in range(len(nx)):
-    xy, tri = read_mesh(f'../output/vortex/vortex_nx{nx[i]}_mesh.bin')
-    t, V = read_solution(f'../output/vortex/vortex_nx{nx[i]}.sol')
+    xy, tri = read_mesh(run_dir('vortex') + f'vortex_nx{nx[i]}_mesh.bin')
+    t, V = read_solution(run_dir('vortex') + f'vortex_nx{nx[i]}.sol')
     L1_error[i] = np.mean(np.abs(V - exact_vortex(xy[:, 0], xy[:, 1], t)), axis=0)
 
 rate = np.log(L1_error[:-1] / L1_error[1:]) / np.log(h[:-1] / h[1:])[:, None]
@@ -75,4 +76,4 @@ ax.set_xticklabels([f'{v:g}' for v in h])
 ax.set_xlabel(r'Mesh Size $h$')
 ax.set_ylabel(r'$L_1$ Error')
 ax.legend()
-fig.savefig('checkVortex.pdf')
+fig.savefig(figure_name('checkVortex.pdf'))

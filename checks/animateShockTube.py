@@ -9,7 +9,8 @@ dt = 1e-5 s, snapshot every 10 steps.
 
 Output: shockTube.mp4 (H.264, for the website).
 
-Run from checks/ after cases/shockTube has written ../output/shockTube/shockTube_nx301_mesh.bin and _NNNN.sol,
+Run from checks/ (python animateShockTube.py [cpu|gpu], default cpu) after cases/shockTube has written
+../output/shockTube/<cpu|gpu>/shockTube_nx301_mesh.bin and _NNNN.sol,
 with ffmpeg on the path: ml system ffmpeg/5.0 (ffmpeg/7.1 on Sherlock has no H.264 encoder).
 """
 import glob
@@ -19,14 +20,14 @@ from matplotlib import pyplot as plt
 from matplotlib.animation import FuncAnimation, FFMpegWriter
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
-from helper import read_mesh, read_solution
+from helper import read_mesh, read_solution, run_dir, figure_name
 from plotStyle import _set_publication_style
 _set_publication_style()
 
 nx = 301
-xy, tri = read_mesh(f'../output/shockTube/shockTube_nx{nx}_mesh.bin')
+xy, tri = read_mesh(run_dir('shockTube') + f'shockTube_nx{nx}_mesh.bin')
 # every 4th snapshot: 0.4 ms per frame
-files = sorted(glob.glob(f'../output/shockTube/shockTube_nx{nx}_[0-9][0-9][0-9][0-9].sol'))[::4]
+files = sorted(glob.glob(run_dir('shockTube') + f'shockTube_nx{nx}_[0-9][0-9][0-9][0-9].sol'))[::4]
 triangulation = mtri.Triangulation(xy[:, 0], xy[:, 1], tri)
 
 fig, axes = plt.subplots(2, 1, figsize=(7.0, 2.2), sharex=True)
@@ -81,4 +82,4 @@ animation = FuncAnimation(fig, update, frames=frames, blit=False)
 # faststart puts the index at the front so playback starts before the download finishes
 writer = FFMpegWriter(fps=fps, codec='libx264',
                       extra_args=['-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart'])
-animation.save('shockTube.mp4', writer=writer, dpi=450)
+animation.save(figure_name('shockTube.mp4'), writer=writer, dpi=450)

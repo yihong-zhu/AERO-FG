@@ -1,4 +1,41 @@
+import os
+import sys
+
 import numpy as np
+
+
+def run_dir(case):
+    """
+    Output directory of a case, for the CPU or GPU run chosen by the first command-line argument
+    (python checkRamp.py gpu); cpu when no argument is given.
+
+    Inputs:
+        case (str): case directory name under output/, e.g. 'ramp'.
+
+    Outputs:
+        str: '../output/<case>/<cpu|gpu>/'.
+    """
+    device = 'cpu'
+    if len(sys.argv) > 1:
+        device = sys.argv[1]
+    return f'../output/{case}/{device}/'
+
+
+def figure_name(name):
+    """
+    Figure file name for the run chosen by the first command-line argument: unchanged for the CPU run,
+    with a _gpu suffix for the GPU run, so GPU figures do not overwrite CPU ones.
+
+    Inputs:
+        name (str): figure file name, e.g. 'checkRamp.pdf'.
+
+    Outputs:
+        str: name, or e.g. 'checkRamp_gpu.pdf'.
+    """
+    if len(sys.argv) > 1 and sys.argv[1] == 'gpu':
+        stem, ext = os.path.splitext(name)
+        return stem + '_gpu' + ext
+    return name
 
 def read_mesh(filename):
     """

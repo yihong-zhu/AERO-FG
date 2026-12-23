@@ -6,7 +6,8 @@ Blasius: f''' + f f'' / 2 = 0, f(0) = f'(0) = 0, f'(inf) = 1, solved by shooting
 
 Figure checkFlatPlate.pdf: panels (a) and (b).
 
-Run from checks/ after cases/flatPlate has written ../output/flatPlate/flatPlate_mesh.bin and _NNNN.sol.
+Run after cases/flatPlate (or _gpu) has written flatPlate_mesh.bin and flatPlate_NNNN.sol.
+Usage, from checks/: python checkFlatPlate.py [cpu|gpu]   (reads ../output/flatPlate/<cpu|gpu>/, default cpu)
 """
 import glob
 
@@ -15,7 +16,7 @@ from matplotlib import pyplot as plt
 from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
-from helper import read_mesh, read_solution
+from helper import read_mesh, read_solution, run_dir, figure_name
 from plotStyle import _OKABE_ITO, _set_publication_style
 _set_publication_style()
 
@@ -34,8 +35,8 @@ fpp0 = brentq(shoot, 0.1, 1.0, xtol=1e-14)
 blasius = solve_ivp(rhs, [0, eta_max], [0, 0, fpp0], dense_output=True, rtol=1e-11, atol=1e-12)
 
 # ---------- solution, on the structured grid: node k = j * nx + i ----------
-xy, tri = read_mesh('../output/flatPlate/flatPlate_mesh.bin')
-t, V = read_solution(sorted(glob.glob('../output/flatPlate/flatPlate_[0-9][0-9][0-9][0-9].sol'))[-1])
+xy, tri = read_mesh(run_dir('flatPlate') + 'flatPlate_mesh.bin')
+t, V = read_solution(sorted(glob.glob(run_dir('flatPlate') + 'flatPlate_[0-9][0-9][0-9][0-9].sol'))[-1])
 nx = np.sum(xy[:, 1] == 0.0)
 x = xy[:nx, 0]
 y = xy[::nx, 1]
@@ -79,4 +80,4 @@ ax.set_xlabel(r'Position $x$')
 ax.set_ylabel(r'Skin Friction $C_f \sqrt{Re_x}$')
 ax.legend(loc='lower right')
 
-fig.savefig('checkFlatPlate.pdf')
+fig.savefig(figure_name('checkFlatPlate.pdf'))

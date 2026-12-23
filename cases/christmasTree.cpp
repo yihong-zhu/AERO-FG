@@ -3,7 +3,6 @@
 // cases/christmasTreeMesh.py. Nondimensional free stream rho = 1, c = 1 (p = 1/gamma), so u = Mach.
 // Usage: python cases/christmasTreeMesh.py <output_dir> && ./cases/christmasTree <output_dir>
 #include "mesh.h"
-#include "solver.h"
 #include "gas.h"
 
 #include <iostream>
@@ -11,6 +10,18 @@
 #include <cmath>
 #include <chrono>
 #include <omp.h>
+
+#include "solver.h"
+#ifdef USE_GPU
+#include "solver_gpu.h"
+using SolverType = SolverGPU;
+const std::string outDir = "output/christmasTree/gpu/";
+constexpr const char* hardware = "gpu";
+#else
+using SolverType = Solver;
+const std::string outDir = "output/christmasTree/cpu/";
+constexpr const char* hardware = "cpu";
+#endif
 
 // Read the mesh written by christmasTreeMesh.py: counts, xy (2 x nNode), tri (3 x nTri),
 // boundary edges (2 x nBEdge, counterclockwise) and their BcType.
@@ -29,12 +40,12 @@ Mesh readMesh(const std::string& filename){
     return Mesh(xy, tri, bEdge, bEdgeType);
 }
 
-int main(int, char** argv){
-    std::string outDir = argv[1];
+int main(){
     std::cout << "OpenMP threads: " << omp_get_max_threads() << "\n";
 
-    Mesh mesh = readMesh(outDir + "/tree_input_mesh.bin");
-    mesh.writeMesh(outDir + "/tree_mesh.bin");
+    std::string meshPrefix = "output/christmasTree/";
+    Mesh mesh = readMesh(meshPrefix + "tree_input_mesh.bin");
+    mesh.writeMesh(meshPrefix + "tree_mesh.bin");
     std::cout << "nodes: " << mesh.nNode << ", triangles: " << mesh.tri.cols() << "\n";
 
     // Wind from the left. Re is based on the tree height (trunk bottom 0.035 to star tip 0.475, the
@@ -65,7 +76,7 @@ int main(int, char** argv){
         U0.col(i) = prim2cons(Vinf);            // impulsively started tree
     }
 
-    Solver solver(mesh, params, U0);
+    SolverType solver(mesh, params, U0);
     solver.V_inlet = Vinf;
     solver.p_outlet = pinf;
 
@@ -93,12 +104,12 @@ int main(int, char** argv){
         double elapsed = std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start).count();
         std::cout << "t = " << solver.t << ", wake probe v/U = " << V(2, probe) / uinf
                   << ", max |u|/U = " << V.row(1).cwiseAbs().maxCoeff() / uinf
-                  << ", min p/pinf = " << V.row(3).minCoeff() / pinf << ", wall time " << elapsed << " s" << std::endl;
+                  << ", min p/pinf = " << V.row(3).minCoeff() / pinf << ", " << hardware << " wall time: " << elapsed << " s" << std::endl;
     }
 
     solver.params.T = tWarmup + tRecord;
-    solver.writeParams(outDir + "/tree.params");
-    solver.run(saveEvery, outDir + "/tree");
+    solver.writeParams(outDir + "tree.params");
+    solver.run(saveEvery, outDir + "tree");
     double elapsed = std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start).count();
-    std::cout << "done at t = " << solver.t << ", wall time " << elapsed << " s\n";
+    std::cout << "done at t = " << solver.t << ", " << hardware << " wall time: " << elapsed << " s\n";
 }

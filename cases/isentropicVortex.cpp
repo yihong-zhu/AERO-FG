@@ -1,14 +1,24 @@
 #include "mesh.h"
-#include "solver.h"
 #include "gas.h"
 
 #include <iostream>
 #include <cmath>
 #include <omp.h>
+#include <chrono>
 
-void runVortex(const Mesh& mesh, int nx, double dt){
-    std::string prefix = "output/vortex/vortex_nx" + std::to_string(nx);
+#include "solver.h"
+#ifdef USE_GPU
+#include "solver_gpu.h"
+using SolverType = SolverGPU;
+const std::string outDir = "output/vortex/gpu/";
+constexpr const char* hardware = "gpu";
+#else
+using SolverType = Solver;
+const std::string outDir = "output/vortex/cpu/";
+constexpr const char* hardware = "cpu";
+#endif
 
+void runVortex(const Mesh& mesh, int nx, double dt, const std::string& prefix){
     Params params;
     params.mu = 0.0;
     params.secondOrder = true;
@@ -41,11 +51,15 @@ void runVortex(const Mesh& mesh, int nx, double dt){
         U0.col(i) = prim2cons(Eigen::Vector4d(rho, uinf + du, vinf + dv, p));
     }
 
-    Solver solver(mesh, params, U0);
+    SolverType solver(mesh, params, U0);
     solver.V_inlet = Eigen::Vector4d(1.0, uinf, vinf, 1.0); // far-field primitive variables
     solver.writeParams(prefix + ".params");
     std::cout << "cfl: " << solver.cfl(params.dt) << std::endl;
+
+    auto start = std::chrono::high_resolution_clock::now();
     solver.run(0, prefix);
+    double elapsed = std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start).count();
+    std::cout << hardware << " wall time (nx = " << nx << "): " << elapsed << " s\n";
 }
 
 int main(){
@@ -60,14 +74,15 @@ int main(){
     auto bcOf = [](double, double) { return Inlet; };
 
     for(int nx : {101, 201, 401}) {
+        std::string prefix = outDir + "vortex_nx" + std::to_string(nx);
         int ny = nx;
         double h = (x_max - x_min) / (nx - 1);
         double dt = 0.01 * h / 0.2;
 
         Mesh mesh = rectangularMesh(x_min, x_max, y_min, y_max, nx, ny, 1.0, false, bcOf);
-        mesh.writeMesh("output/vortex/vortex_nx" + std::to_string(nx) + "_mesh.bin");
+        mesh.writeMesh(prefix + "_mesh.bin");
 
-        runVortex(mesh, nx, dt);
+        runVortex(mesh, nx, dt, prefix);
 
         std::cout << "Finished isentropic vortex simulation with nx = " << nx << std::endl;
     }
