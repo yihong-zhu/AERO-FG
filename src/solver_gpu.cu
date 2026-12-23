@@ -303,12 +303,12 @@ __global__ void edgeFluxKernel(MeshGPU d_mesh, Params params, const double* V, c
     }
 }
 
-__global__ void fluxGatherKernel(MeshGPU d_mesh, const double* F, double* r){
+__global__ void fluxGatherKernel(MeshGPU d_mesh, const double* F, const double* Fb, double* r){
     int n = blockIdx.x * blockDim.x + threadIdx.x; // one thread per node
 
     if(n < d_mesh.nNode){
         Eigen::Vector4d r_n = Eigen::Vector4d::Zero();
-        for(int k=d_mesh.nodeEdgeStart[n]; k<d_mesh.nodeEdgeStart[n+1]; k++){
+        for(int k = d_mesh.nodeEdgeStart[n]; k < d_mesh.nodeEdgeStart[n+1]; k++){
             int e = d_mesh.nodeEdge[k];
             if(d_mesh.edge[2*e] == n){
                 r_n += Eigen::Map<const Eigen::Vector4d>(F + 4*e); // flux leaves node n
@@ -316,15 +316,22 @@ __global__ void fluxGatherKernel(MeshGPU d_mesh, const double* F, double* r){
                 r_n -= Eigen::Map<const Eigen::Vector4d>(F + 4*e); // flux enters node n
             }
         }
+
+        for(int k = d_mesh.nodeBFaceStart[n]; k < d_mesh.nodeBFaceStart[n+1]; k++){
+            r_n += Eigen::Map<const Eigen::Vector4d>(Fb + 4*d_mesh.nodeBFace[k]);
+        }
+
         Eigen::Map<Eigen::Vector4d>(r + 4*n) = r_n;
     }
 }
 
-void SolverGPU::addInteriorFluxesGPU(const double* V, const double* gx, const double* gy, const double* phi, double* r) {
-    // unlike the CPU version, overwrites r with the interior flux sum (computeResidual always starts from r = 0)
-    edgeFluxKernel<<<(mesh.nEdge + 255) / 256, 256>>>(d_mesh, params, V, gx, gy, phi, d_F);
+void SolverGPU::fluxGatherGPU(const double* F, const double* Fb, double* r){
+    fluxGatherKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, F, Fb, r);
     CHECK_CUDA(cudaGetLastError());
-    fluxGatherKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_F, r);
+}
+
+void SolverGPU::interiorFluxesGPU(const double* V, const double* gx, const double* gy, const double* phi) {
+    edgeFluxKernel<<<(mesh.nEdge + 255) / 256, 256>>>(d_mesh, params, V, gx, gy, phi, d_F);
     CHECK_CUDA(cudaGetLastError());
 }
 
@@ -351,19 +358,8 @@ __global__ void boundaryFluxKernel(MeshGPU d_mesh, const double* V, Eigen::Vecto
     }
 }
 
-__global__ void boundaryGatherKernel(MeshGPU d_mesh, const double* Fb, double* r){
-    int n = blockIdx.x * blockDim.x + threadIdx.x; // one thread per node
-    if(n < d_mesh.nNode){
-        for(int k=d_mesh.nodeBFaceStart[n]; k<d_mesh.nodeBFaceStart[n+1]; k++){
-            Eigen::Map<Eigen::Vector4d>(r + 4*n) += Eigen::Map<const Eigen::Vector4d>(Fb + 4*d_mesh.nodeBFace[k]);
-        }
-    }
-}
-
-void SolverGPU::addBoundaryFluxesGPU(const double* V, double* r){
+void SolverGPU::boundaryFluxesGPU(const double* V){
     boundaryFluxKernel<<<(mesh.nBFace + 255) / 256, 256>>>(d_mesh, V, V_inlet, p_outlet, d_Fb);
-    CHECK_CUDA(cudaGetLastError());
-    boundaryGatherKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_Fb, r);
     CHECK_CUDA(cudaGetLastError());
 }
 
@@ -375,8 +371,9 @@ void SolverGPU::computeResidualGPU(const double* U, double* r){
     }else{
         lsqGradientsGPU(d_V, d_gx, d_gy);
     }
-    addInteriorFluxesGPU(d_V, d_gx, d_gy, d_phi, r);   // overwrites r
-    addBoundaryFluxesGPU(d_V, r);                     // adds to r    
+    interiorFluxesGPU(d_V, d_gx, d_gy, d_phi);
+    boundaryFluxesGPU(d_V);
+    fluxGatherGPU(d_F, d_Fb, r);
 }
 
 __global__ void stage1Kernel(int nNode, const double* area, double dt, const double* U, const double* r, double* Ustar){
