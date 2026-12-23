@@ -117,12 +117,11 @@ __global__ void limiterMinMaxKernel(MeshGPU d_mesh, const double* V, double* Vma
     int n = blockIdx.x * blockDim.x + threadIdx.x; // each thread maps to a node
 
     if(n < d_mesh.nNode){
-
-        Eigen::Map<Eigen::Vector4d> Vmax_n(Vmax + 4*n);
-        Eigen::Map<Eigen::Vector4d> Vmin_n(Vmin + 4*n);
         Eigen::Map<const Eigen::Vector4d> V_n(V + 4*n);
-        Vmax_n = V_n;
-        Vmin_n = V_n;
+
+        // 1 trip to global memory, store local copies
+        Eigen::Vector4d Vmax_n = V_n;
+        Eigen::Vector4d Vmin_n = V_n;
 
         for(int k = d_mesh.nodeEdgeStart[n]; k < d_mesh.nodeEdgeStart[n+1]; k++){
             int e = d_mesh.nodeEdge[k];
@@ -136,6 +135,10 @@ __global__ void limiterMinMaxKernel(MeshGPU d_mesh, const double* V, double* Vma
             Vmax_n = Vmax_n.cwiseMax(V_m);
             Vmin_n = Vmin_n.cwiseMin(V_m);
         }
+
+        // 1 final trip back to global memory
+        Eigen::Map<Eigen::Vector4d>(Vmax + 4*n) = Vmax_n;
+        Eigen::Map<Eigen::Vector4d>(Vmin + 4*n) = Vmin_n;
     }
 }
 
@@ -144,8 +147,14 @@ __global__ void limiterPhiKernel(MeshGPU d_mesh, Params params, const double* V,
 
     if(n < d_mesh.nNode){
         double eps2 = params.K * d_mesh.h[n] * params.K * d_mesh.h[n] * params.K * d_mesh.h[n]; // (Kh_n)^3
-        Eigen::Map<Eigen::Vector4d> phi_n(phi + 4*n);
-        phi_n.setOnes();
+        Eigen::Vector4d phi_n = Eigen::Vector4d::Ones();
+
+        // make local copies of quantities for each node (1 trip to global memory)
+        // These only depend on node n
+        const Eigen::Vector4d gx_n = Eigen::Map<const Eigen::Vector4d>(gx + 4*n);
+        const Eigen::Vector4d gy_n = Eigen::Map<const Eigen::Vector4d>(gy + 4*n);
+        const Eigen::Vector4d Vmax_n = Eigen::Map<const Eigen::Vector4d>(Vmax + 4*n);
+        const Eigen::Vector4d Vmin_n = Eigen::Map<const Eigen::Vector4d>(Vmin + 4*n);
 
         for(int k = d_mesh.nodeEdgeStart[n]; k < d_mesh.nodeEdgeStart[n+1]; k++){
             int e = d_mesh.nodeEdge[k];
@@ -156,24 +165,35 @@ __global__ void limiterPhiKernel(MeshGPU d_mesh, Params params, const double* V,
                 m = d_mesh.edge[2*e];
             }
 
-            Eigen::Vector2d dx = Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*m) - Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*n);
-            Eigen::Vector4d dV = Eigen::Map<const Eigen::Vector4d>(V + 4*m) - Eigen::Map<const Eigen::Vector4d>(V + 4*n);
-            Eigen::Vector4d d2 = (0.5 - params.beta) * dV + params.beta * (Eigen::Map<const Eigen::Vector4d>(gx + 4*n) * dx.x() + Eigen::Map<const Eigen::Vector4d>(gy + 4*n) * dx.y());
+            // make local copies of quantities for each node (1 trip to global memory)
+            // These depend on both nodes n and m, so need to be inside the k loop
+            const Eigen::Vector2d xy_n = Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*n);
+            const Eigen::Vector2d xy_m = Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*m);
+            const Eigen::Vector4d V_n = Eigen::Map<const Eigen::Vector4d>(V + 4*n);
+            const Eigen::Vector4d V_m = Eigen::Map<const Eigen::Vector4d>(V + 4*m);
+
+            Eigen::Vector2d dx = xy_m - xy_n;
+            Eigen::Vector4d dV = V_m - V_n;
+            Eigen::Vector4d d2 = (0.5 - params.beta) * dV + params.beta * (gx_n * dx.x() + gy_n * dx.y());
 
             for(int q=0; q<4; q++){
                 if (d2(q) != 0) {
                     double d1;
+                    double V_nq = V_n(q);
                     if (d2(q) > 0) {
                         // d1 = Vmax(q, n) - V(q, n);
-                        d1 = Vmax[4*n + q] - V[4*n + q];
+                        d1 = Vmax_n(q) - V_nq;
                     } else {
                         // d1 = Vmin(q, n) - V(q, n);
-                        d1 = Vmin[4*n + q] - V[4*n + q];
+                        d1 = Vmin_n(q) - V_nq;
                     }
-                    phi[4*n + q] = std::min(phi[4*n + q], venkata(d1, d2(q), eps2));
+                    phi_n(q) = std::min(phi_n(q), venkata(d1, d2(q), eps2));
                 }
             }
         }
+
+        // 1 final trip back to global memory
+        Eigen::Map<Eigen::Vector4d>(phi + 4*n) = phi_n;
     }
 }
 
