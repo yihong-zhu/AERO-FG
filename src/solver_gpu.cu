@@ -376,51 +376,60 @@ void SolverGPU::computeResidualGPU(const double* U, double* r){
     fluxGatherGPU(d_F, d_Fb, r);
 }
 
-__global__ void stage1Kernel(int nNode, const double* area, double dt, const double* U, const double* r, double* Ustar){
+__global__ void stage1Kernel(MeshGPU d_mesh, double mu, double dt, const double* U, const double* r, double* Ustar){
     int n = blockIdx.x * blockDim.x + threadIdx.x;
-    if(n < nNode){
-        for(int q=0; q<4; q++){
-            double L = -(r[4*n + q] / area[n]);
-            Ustar[4*n + q] = U[4*n + q] + dt * L;
-        }
-    }
-}
 
-__global__ void stage2Kernel(int nNode, const double* area, double dt, const double* Ustar, const double* r, double* U){
-    int n = blockIdx.x * blockDim.x + threadIdx.x;
-    if(n < nNode){
-        for(int q=0; q<4; q++){
-            double L = -(r[4*n + q] / area[n]);
-            U[4*n + q] = 0.5 * ((U[4*n + q] + Ustar[4*n + q]) + dt * L);
-        }
-    }
-}
-
-__global__ void noSlipKernel(MeshGPU d_mesh, double* U){
-    int n = blockIdx.x * blockDim.x + threadIdx.x;
     if(n < d_mesh.nNode){
-        if(d_mesh.isWall[n]){ // set velocity to 0
-            U[4*n + 1] = 0;
-            U[4*n + 2] = 0;
+        // one trip to global memory and grab U and Ustar first (make copies)
+        const Eigen::Vector4d U_n = Eigen::Map<const Eigen::Vector4d>(U + 4*n);
+        Eigen::Vector4d Ustar_n = Eigen::Map<Eigen::Vector4d>(Ustar + 4*n);
+
+        for(int q=0; q<4; q++){
+            double L = -(r[4*n + q] / d_mesh.area[n]);
+            // Ustar[4*n + q] = U[4*n + q] + dt * L;
+            if( (q == 1 || q == 2) && mu > 0 && d_mesh.isWall[n] ){
+                Ustar_n(q) = 0; // enforce no-slip
+            }else{
+                Ustar_n(q) = U_n(q) + dt * L;
+            }
         }
+
+        // one final trip to global memory to write back
+        Eigen::Map<Eigen::Vector4d>(Ustar + 4*n) = Ustar_n;
+    }
+}
+
+__global__ void stage2Kernel(MeshGPU d_mesh, double mu, double dt, const double* Ustar, const double* r, double* U){
+    int n = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    if(n < d_mesh.nNode){
+        // one trip to global memory and grab U and Ustar first (make copies)
+        Eigen::Vector4d U_n = Eigen::Map<Eigen::Vector4d>(U + 4*n);
+        const Eigen::Vector4d Ustar_n = Eigen::Map<const Eigen::Vector4d>(Ustar + 4*n);
+
+        for(int q=0; q<4; q++){
+            double L = -(r[4*n + q] / d_mesh.area[n]);
+            // U[4*n + q] = 0.5 * ((U[4*n + q] + Ustar[4*n + q]) + dt * L);
+            if( (q == 1 || q == 2) && mu > 0 && d_mesh.isWall[n] ){
+                U_n(q) = 0; // enforce no-slip
+            }else{
+                U_n(q) = 0.5 * (U_n(q) + Ustar_n(q) + dt * L);
+            }
+        }
+
+        // one final trip to global memory to write back
+        Eigen::Map<Eigen::Vector4d>(U + 4*n) = U_n;
     }
 }
 
 void SolverGPU::timeStepping(double dt){
     computeResidualGPU(d_U, d_r);
-    stage1Kernel<<<(mesh.nNode + 255) / 256, 256>>>(mesh.nNode, d_mesh.area, dt, d_U, d_r, d_Ustar);
+    stage1Kernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, params.mu, dt, d_U, d_r, d_Ustar);
     CHECK_CUDA(cudaGetLastError());
-    if(params.mu > 0){
-        noSlipKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_Ustar);
-        CHECK_CUDA(cudaGetLastError());
-    }
+
     computeResidualGPU(d_Ustar, d_r);
-    stage2Kernel<<<(mesh.nNode + 255) / 256, 256>>>(mesh.nNode, d_mesh.area, dt, d_Ustar, d_r, d_U);
+    stage2Kernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, params.mu, dt, d_Ustar, d_r, d_U);
     CHECK_CUDA(cudaGetLastError());
-    if(params.mu > 0){
-        noSlipKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_U);
-        CHECK_CUDA(cudaGetLastError());
-    }
 
     t += dt; // update time
 }
