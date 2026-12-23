@@ -5,6 +5,7 @@
 #include "limiter.h"
 #include "roe.h"
 #include "viscous.h"
+#include "farfield.h"
 
 SolverGPU::SolverGPU(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0): Solver(mesh, params, U0) {
     d_mesh = uploadMesh(mesh); // copy everything from host to device
@@ -267,5 +268,44 @@ void SolverGPU::addInteriorFluxesGPU(const double* V, const double* gx, const do
     edgeFluxKernel<<<(mesh.nEdge + 255) / 256, 256>>>(d_mesh, params, V, gx, gy, phi, d_F);
     CHECK_CUDA(cudaGetLastError());
     fluxGatherKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_F, r);
+    CHECK_CUDA(cudaGetLastError());
+}
+
+__global__ void boundaryFluxKernel(MeshGPU d_mesh, const double* V, Eigen::Vector4d V_inlet, double p_outlet, double* Fb){
+    int b = blockIdx.x * blockDim.x + threadIdx.x; // one thread per boundary face b
+    if(b < d_mesh.nBFace){
+        int i = d_mesh.bNode[b];
+        Eigen::Map<const Eigen::Vector2d> nub(d_mesh.bNu + 2*b);
+        double len = nub.norm();
+
+        Eigen::Map<const Eigen::Vector4d> V_i(V + 4*i);
+
+        if(d_mesh.bType[b] == Wall){
+            Eigen::Map<Eigen::Vector4d>(Fb + 4*b) = Eigen::Vector4d(0, V_i(3) * nub.x(), V_i(3) * nub.y(), 0); // wall flux carries pressure only
+        }else if(d_mesh.bType[b] == Inlet){
+            Eigen::Map<Eigen::Vector4d>(Fb + 4*b) = farFieldFlux(V_i, V_inlet, nub/len) * len;
+        }else if(d_mesh.bType[b] == Outlet){
+            // pressure outlet: only the back pressure comes from outside (the one incoming acoustic wave);
+            // rho, u, v of the exterior state are the vertex's own, so a boundary layer leaves undisturbed
+            Eigen::Vector4d V_ext = V_i;
+            V_ext(3) = p_outlet; // set pressure to outlet value
+            Eigen::Map<Eigen::Vector4d>(Fb + 4*b) = farFieldFlux(V_i, V_ext, nub/len) * len;
+        }
+    }
+}
+
+__global__ void boundaryGatherKernel(MeshGPU d_mesh, const double* Fb, double* r){
+    int n = blockIdx.x * blockDim.x + threadIdx.x; // one thread per node
+    if(n < d_mesh.nNode){
+        for(int k=d_mesh.nodeBFaceStart[n]; k<d_mesh.nodeBFaceStart[n+1]; k++){
+            Eigen::Map<Eigen::Vector4d>(r + 4*n) += Eigen::Map<const Eigen::Vector4d>(Fb + 4*d_mesh.nodeBFace[k]);
+        }
+    }
+}
+
+void SolverGPU::addBoundaryFluxesGPU(const double* V, double* r){
+    boundaryFluxKernel<<<(mesh.nBFace + 255) / 256, 256>>>(d_mesh, V, V_inlet, p_outlet, d_Fb);
+    CHECK_CUDA(cudaGetLastError());
+    boundaryGatherKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, d_Fb, r);
     CHECK_CUDA(cudaGetLastError());
 }
