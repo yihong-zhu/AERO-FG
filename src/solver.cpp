@@ -18,8 +18,6 @@ Solver::Solver(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U
     gx.resize(4, mesh.nNode);
     gy.resize(4, mesh.nNode);
     phi.setOnes(4, mesh.nNode); // initialize limiter function to 1
-    Vmax.resize(4, mesh.nNode);
-    Vmin.resize(4, mesh.nNode);
     r.resize(4, mesh.nNode);
 
     F.resize(4, mesh.nEdge);
@@ -74,14 +72,25 @@ void Solver::lsqGradients(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen
     }
 }
 
-void Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, Eigen::Matrix4Xd& phi){
-    phi.setOnes(4, mesh.nNode); // initialize to 1
-    Vmax = V;
-    Vmin = V;
+void Solver::gradientLimiter(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen::Matrix4Xd& gy, Eigen::Matrix4Xd& phi){
+    // CPU counterpart of gradientLimiterKernel: lsq gradients, neighbour min/max and Venkatakrishnan limiter in
+    // two loops over the neighbours of each node. gx, gy, phi: 4 x nNode, every column is overwritten.
+    // resize does nothing for the members; it sizes empty matrices passed by the tests
+    gx.resize(4, mesh.nNode);
+    gy.resize(4, mesh.nNode);
+    phi.resize(4, mesh.nNode);
 
-    // max and min of V over each node and its neighbors (gather over the node's edges)
     #pragma omp parallel for
     for(int n=0; n<mesh.nNode; n++){
+        const Eigen::Vector4d V_n = V.col(n);
+        const Eigen::Vector2d xy_n = mesh.xy.col(n);
+
+        // loop 1: right hand side of the least squares system (b_x, b_y), and max/min of V over n and its neighbours.
+        // m-form (dx, dV from n to m) is bit-identical to lsqGradients' edge (i, j) order: if n = j both signs flip
+        Eigen::Vector4d bx = Eigen::Vector4d::Zero();
+        Eigen::Vector4d by = Eigen::Vector4d::Zero();
+        Eigen::Vector4d Vmax_n = V_n;
+        Eigen::Vector4d Vmin_n = V_n;
         for(int k=mesh.nodeEdgeStart(n); k<mesh.nodeEdgeStart(n+1); k++){
             int e = mesh.nodeEdge(k);
             int m; // the other end of edge e
@@ -90,17 +99,35 @@ void Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, cons
             } else {
                 m = mesh.edge(0, e);
             }
-            Vmax.col(n) = Vmax.col(n).cwiseMax(V.col(m));
-            Vmin.col(n) = Vmin.col(n).cwiseMin(V.col(m));
+            const Eigen::Vector4d V_m = V.col(m);
+
+            Eigen::Vector2d dx = mesh.xy.col(m) - xy_n;
+            Eigen::Vector4d dV = V_m - V_n;
+
+            // scale dV by the least squares weights if weightedLsq = true
+            if(params.weightedLsq) {
+                double dx_norm = dx.norm();
+                double w2 = 1.0 / (dx_norm * dx_norm * dx_norm * dx_norm);
+                dV *= w2;
+            }
+
+            bx += dV * dx.x();
+            by += dV * dx.y();
+
+            Vmax_n = Vmax_n.cwiseMax(V_m);
+            Vmin_n = Vmin_n.cwiseMin(V_m);
         }
-    }
 
-    // phi_n = min over the edges of node n of the Venkatakrishnan function for node n's increment toward M_nm.
-    // Needs the complete Vmax/Vmin of node n only, so it can run after the loop above finishes
-    #pragma omp parallel for
-    for(int n=0; n<mesh.nNode; n++){
+        Eigen::Matrix2d Minv_n = Eigen::Map<const Eigen::Matrix2d>(mesh.Minv.col(n).data());
+        const Eigen::Vector4d gx_n = Minv_n(0,0) * bx + Minv_n(0,1) * by;
+        const Eigen::Vector4d gy_n = Minv_n(1,0) * bx + Minv_n(1,1) * by;
+        gx.col(n) = gx_n;
+        gy.col(n) = gy_n;
+
+        // loop 2: phi_n = min over the edges of node n of the Venkatakrishnan function for node n's increment
+        // toward M_nm. Needs the finished gx_n, gy_n, Vmax_n, Vmin_n, hence a second pass over the neighbours.
         double eps2 = params.K * mesh.h(n) * params.K * mesh.h(n) * params.K * mesh.h(n); // (Kh_n)^3
-
+        Eigen::Vector4d phi_n = Eigen::Vector4d::Ones();
         for(int k=mesh.nodeEdgeStart(n); k<mesh.nodeEdgeStart(n+1); k++){
             int e = mesh.nodeEdge(k);
             int m;
@@ -110,27 +137,28 @@ void Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, cons
                 m = mesh.edge(0, e);
             }
 
-            // increment of the beta-MUSCL reconstruction from node n toward M_nm (d2i for n = i, d2j for n = j)
-            Eigen::Vector4d dV = V.col(m) - V.col(n);
-            Eigen::Vector2d dx = mesh.xy.col(m) - mesh.xy.col(n);
-            Eigen::Vector4d d2 = (0.5 - params.beta) * dV + params.beta * (gx.col(n) * dx.x() + gy.col(n) * dx.y());
+            // increment of the beta-MUSCL reconstruction from node n toward M_nm (unweighted dV)
+            Eigen::Vector4d dV = V.col(m) - V_n;
+            Eigen::Vector2d dx = mesh.xy.col(m) - xy_n;
+            Eigen::Vector4d d2 = (0.5 - params.beta) * dV + params.beta * (gx_n * dx.x() + gy_n * dx.y());
 
             for(int q=0; q<4; q++){
                 if (d2(q) != 0) {
                     double d1;
                     if (d2(q) > 0) {
-                        d1 = Vmax(q, n) - V(q, n);
+                        d1 = Vmax_n(q) - V_n(q);
                     } else {
-                        d1 = Vmin(q, n) - V(q, n);
+                        d1 = Vmin_n(q) - V_n(q);
                     }
-                    phi(q, n) = std::min(phi(q, n), venkata(d1, d2(q), eps2));
+                    phi_n(q) = std::min(phi_n(q), venkata(d1, d2(q), eps2));
                 }
             }
         }
+        phi.col(n) = phi_n;
     }
 }
 
-void Solver::interiorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi){
+void Solver::interiorFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi){
     #pragma omp parallel for
     for(int e=0; e<mesh.nEdge; e++){
         int i = mesh.edge(0, e);
@@ -240,12 +268,12 @@ void Solver::computeResidual(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& r) {
     // convert conserved variables to primitive variables
     primitives(U, V);
 
-    // Compute least square gradients, always needed for viscous fluxes, and also needed for second order scheme
-    lsqGradients(V, gx, gy);
-
     // Compute limiter if needed
+    // gradientLimiter is a fused function that computes both the gradient and the limiter in a single pass.
     if(params.secondOrder && params.useLimiter){
-        limiter(V, gx, gy, phi);
+        gradientLimiter(V, gx, gy, phi);
+    }else{
+        lsqGradients(V, gx, gy);
     }
 
     interiorFluxes(V, gx, gy, phi);

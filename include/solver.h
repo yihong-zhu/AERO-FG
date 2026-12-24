@@ -8,7 +8,7 @@
 
 class Solver{
     public:
-        Eigen::Matrix4Xd V, gx, gy, phi, Vmax, Vmin, r;  // work arrays, 4 x nNode
+        Eigen::Matrix4Xd V, gx, gy, phi, r;  // work arrays, 4 x nNode
         Eigen::Matrix4Xd F;                              // 4 x nEdge
         Eigen::Matrix4Xd Fb;                             // 4 x nBFace
         Eigen::Matrix4Xd Ustar, L;                   // RK2 work arrays, 4 x nNode
@@ -31,8 +31,8 @@ class Solver{
         // building blocks of computeResidual
         void primitives(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& V) const; // convert conserved variables to primitive variables
         void lsqGradients(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen::Matrix4Xd& gy) const;
-        void limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, Eigen::Matrix4Xd& phi);
-        void interiorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi);
+        void gradientLimiter(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen::Matrix4Xd& gy, Eigen::Matrix4Xd& phi);
+        void interiorFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi);
         void boundaryFluxes(const Eigen::Matrix4Xd& V);
         void fluxGather(const Eigen::Matrix4Xd& F, const Eigen::Matrix4Xd& Fb, Eigen::Matrix4Xd& r) const;
         void applyNoSlip(Eigen::Matrix4Xd& U) const;
