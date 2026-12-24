@@ -130,7 +130,7 @@ void Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, cons
     }
 }
 
-void Solver::addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi, Eigen::Matrix4Xd& r){
+void Solver::interiorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi){
     #pragma omp parallel for
     for(int e=0; e<mesh.nEdge; e++){
         int i = mesh.edge(0, e);
@@ -184,21 +184,9 @@ void Solver::addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd
 
         F.col(e) = Fc - Fv; // total flux at edge e
     }
-
-    #pragma omp parallel for
-    for(int n=0; n<mesh.nNode; n++){
-        for(int k=mesh.nodeEdgeStart(n); k<mesh.nodeEdgeStart(n+1); k++){
-            int e = mesh.nodeEdge(k);
-            if(mesh.edge(0, e) == n){
-                r.col(n) += F.col(e); // flux leaves node n
-            }else{
-                r.col(n) -= F.col(e); // flux enters node n
-            }
-        }
-    }
 }
 
-void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r){    
+void Solver::boundaryFluxes(const Eigen::Matrix4Xd& V){    
     #pragma omp parallel for
     for(int b=0; b<mesh.nBFace; b++){
         int i = mesh.bNode(b);
@@ -217,13 +205,24 @@ void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r){
             Fb.col(b) = farFieldFlux(V.col(i), Vext, nub/len) * len;
         }
     }
+}
 
-    // Now we have the fluxes for each boundary half-edge, we need to accumulate them to the corresponding nodes
+void Solver::fluxGather(const Eigen::Matrix4Xd& F, const Eigen::Matrix4Xd& Fb, Eigen::Matrix4Xd& r) const {
     #pragma omp parallel for
-    for(int i=0; i<mesh.nNode; i++){
-        for(int k=mesh.nodeBFaceStart(i); k<mesh.nodeBFaceStart(i+1); k++){
-            r.col(i) += Fb.col(mesh.nodeBFace(k));
+    for(int n=0; n<mesh.nNode; n++){
+        Eigen::Vector4d r_n = Eigen::Vector4d::Zero();
+        for(int k=mesh.nodeEdgeStart(n); k<mesh.nodeEdgeStart(n+1); k++){
+            int e = mesh.nodeEdge(k);
+            if(mesh.edge(0, e) == n){
+                r_n += F.col(e); // flux leaves node n
+            }else{
+                r_n -= F.col(e); // flux enters node n
+            }
         }
+        for(int k=mesh.nodeBFaceStart(n); k<mesh.nodeBFaceStart(n+1); k++){
+            r_n += Fb.col(mesh.nodeBFace(k));
+        }
+        r.col(n) = r_n;
     }
 }
 
@@ -249,9 +248,9 @@ void Solver::computeResidual(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& r) {
         limiter(V, gx, gy, phi);
     }
 
-    r.setZero(4, mesh.nNode);
-    addInteriorFluxes(V, gx, gy, phi, r);
-    addBoundaryFluxes(V, r);
+    interiorFluxes(V, gx, gy, phi);
+    boundaryFluxes(V);
+    fluxGather(F, Fb, r);
 }
 
 void Solver::timeStepping(double dt){
