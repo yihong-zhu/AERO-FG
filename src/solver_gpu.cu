@@ -23,8 +23,6 @@ SolverGPU::SolverGPU(const Mesh& mesh, const Params& params, const Eigen::Matrix
     CHECK_CUDA(cudaMalloc(&d_gx, nodeBytes));
     CHECK_CUDA(cudaMalloc(&d_gy, nodeBytes));
     CHECK_CUDA(cudaMalloc(&d_phi, nodeBytes));
-    CHECK_CUDA(cudaMalloc(&d_Vmax, nodeBytes));
-    CHECK_CUDA(cudaMalloc(&d_Vmin, nodeBytes));
     CHECK_CUDA(cudaMalloc(&d_r, nodeBytes));
     CHECK_CUDA(cudaMalloc(&d_F, 4 * mesh.nEdge * sizeof(double)));
     CHECK_CUDA(cudaMalloc(&d_Fb, 4 * mesh.nBFace * sizeof(double)));
@@ -46,8 +44,6 @@ SolverGPU::~SolverGPU(){
     CHECK_CUDA(cudaFree(d_gx));
     CHECK_CUDA(cudaFree(d_gy));
     CHECK_CUDA(cudaFree(d_phi));
-    CHECK_CUDA(cudaFree(d_Vmax));
-    CHECK_CUDA(cudaFree(d_Vmin));
     CHECK_CUDA(cudaFree(d_r));
     CHECK_CUDA(cudaFree(d_F));
     CHECK_CUDA(cudaFree(d_Fb));
@@ -113,10 +109,12 @@ void SolverGPU::lsqGradientsGPU(const double* V, double* gx, double* gy) const {
     CHECK_CUDA(cudaGetLastError());
 }
 
-__global__ void gradientMinMaxKernel(MeshGPU d_mesh, bool weightedLsq, const double* V, double* Vmax, double* Vmin, double* gx, double* gy){
+__global__ void gradientLimiterKernel(MeshGPU d_mesh, Params params, const double* V, double* gx, double* gy, double* phi){
     /*
-    Fused kernel of gradientKernel + limiterMinMaxKernel
-    limiterMinMaxKernel computes the max and min between each node and its neighbors
+    Fused kernel of gradientKernel + limiterMinMaxKernel + limiterPhiKernel. 
+    Computes both the gradients and the Venkatakrishnan limiter in a single fused kernel.
+    
+    Gradients, min/max and Venkatakrishnan limiter in one pass over the neighbours (two loops)
     */
 
     int n = blockIdx.x * blockDim.x + threadIdx.x; // one thread per node
@@ -149,7 +147,7 @@ __global__ void gradientMinMaxKernel(MeshGPU d_mesh, bool weightedLsq, const dou
             Eigen::Vector2d dx = xy_m - xy_n;
             Eigen::Vector4d dV = V_m - V_n;
 
-            if(weightedLsq){
+            if(params.weightedLsq){
                 double dx_norm = dx.norm();
                 double w2 = 1.0 / (dx_norm * dx_norm * dx_norm * dx_norm);
                 dV *= w2;
@@ -163,34 +161,18 @@ __global__ void gradientMinMaxKernel(MeshGPU d_mesh, bool weightedLsq, const dou
         }
         Eigen::Map<const Eigen::Matrix2d> Minv_n(d_mesh.Minv + 4*n); // get the current Minv at node n
 
-        Eigen::Map<Eigen::Vector4d>(gx + 4*n) = Minv_n(0,0) * bx + Minv_n(0,1) * by;
-        Eigen::Map<Eigen::Vector4d>(gy + 4*n) = Minv_n(1,0) * bx + Minv_n(1,1) * by;
+        // compute the gradient at node and store as local copies in register memory
+        const Eigen::Vector4d gx_n = Minv_n(0,0) * bx + Minv_n(0,1) * by;
+        const Eigen::Vector4d gy_n = Minv_n(1,0) * bx + Minv_n(1,1) * by;
 
-        // 1 final trip back to global memory
-        Eigen::Map<Eigen::Vector4d>(Vmax + 4*n) = Vmax_n;
-        Eigen::Map<Eigen::Vector4d>(Vmin + 4*n) = Vmin_n;
-    }
-}
+        // Write back to global memory. 
+        Eigen::Map<Eigen::Vector4d>(gx + 4*n) = gx_n;
+        Eigen::Map<Eigen::Vector4d>(gy + 4*n) = gy_n;
 
-void SolverGPU::gradientMinMaxGPU(const double* V, double* Vmax, double* Vmin, double* gx, double* gy) const {
-    gradientMinMaxKernel<<<(d_mesh.nNode+255)/256,256>>>(d_mesh, params.weightedLsq, V, Vmax, Vmin, gx, gy);
-    CHECK_CUDA(cudaGetLastError());
-}
-
-__global__ void limiterPhiKernel(MeshGPU d_mesh, Params params, const double* V, const double* gx, const double* gy, const double* Vmax, const double* Vmin, double* phi){
-    int n = blockIdx.x * blockDim.x + threadIdx.x; // each thread maps to a node 
-
-    if(n < d_mesh.nNode){
+        // Below is the original limiterPhiKernel loop
+        // Venkatakrishnan limiter, needs the computed gx_n and gy_n
         double eps2 = params.K * d_mesh.h[n] * params.K * d_mesh.h[n] * params.K * d_mesh.h[n]; // (Kh_n)^3
         Eigen::Vector4d phi_n = Eigen::Vector4d::Ones();
-
-        // make local copies of quantities for each node (1 trip to global memory)
-        // These only depend on node n
-        const Eigen::Vector4d gx_n = Eigen::Map<const Eigen::Vector4d>(gx + 4*n);
-        const Eigen::Vector4d gy_n = Eigen::Map<const Eigen::Vector4d>(gy + 4*n);
-        const Eigen::Vector4d Vmax_n = Eigen::Map<const Eigen::Vector4d>(Vmax + 4*n);
-        const Eigen::Vector4d Vmin_n = Eigen::Map<const Eigen::Vector4d>(Vmin + 4*n);
-
         for(int k = d_mesh.nodeEdgeStart[n]; k < d_mesh.nodeEdgeStart[n+1]; k++){
             int e = d_mesh.nodeEdge[k];
             int m; // the other end of edge e
@@ -202,10 +184,8 @@ __global__ void limiterPhiKernel(MeshGPU d_mesh, Params params, const double* V,
 
             // make local copies of quantities for each node (1 trip to global memory)
             // These depend on both nodes n and m, so need to be inside the k loop
-            const Eigen::Vector2d xy_n = Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*n);
-            const Eigen::Vector2d xy_m = Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*m);
-            const Eigen::Vector4d V_n = Eigen::Map<const Eigen::Vector4d>(V + 4*n);
             const Eigen::Vector4d V_m = Eigen::Map<const Eigen::Vector4d>(V + 4*m);
+            const Eigen::Vector2d xy_m = Eigen::Map<const Eigen::Vector2d>(d_mesh.xy + 2*m);
 
             Eigen::Vector2d dx = xy_m - xy_n;
             Eigen::Vector4d dV = V_m - V_n;
@@ -227,14 +207,14 @@ __global__ void limiterPhiKernel(MeshGPU d_mesh, Params params, const double* V,
             }
         }
 
-        // 1 final trip back to global memory
+        // one final trip back to global memory
         Eigen::Map<Eigen::Vector4d>(phi + 4*n) = phi_n;
     }
 }
 
-void SolverGPU::limiterGPU(const double* V, const double* gx, const double* gy, double* phi) {
+void SolverGPU::gradientLimiterGPU(const double* V, double* gx, double* gy, double* phi) const{
     int nBlocks = (mesh.nNode + 255) / 256;
-    limiterPhiKernel<<<nBlocks, 256>>>(d_mesh, params, V, gx, gy, d_Vmax, d_Vmin, phi);
+    gradientLimiterKernel<<<nBlocks, 256>>>(d_mesh, params, V, gx, gy, phi);
     CHECK_CUDA(cudaGetLastError());
 }
 
@@ -366,8 +346,7 @@ void SolverGPU::boundaryFluxesGPU(const double* V){
 void SolverGPU::computeResidualGPU(const double* U, double* r){
     primitivesGPU(U, d_V);
     if(params.secondOrder && params.useLimiter){
-        gradientMinMaxGPU(d_V, d_Vmax, d_Vmin, d_gx, d_gy);
-        limiterGPU(d_V, d_gx, d_gy, d_phi);
+        gradientLimiterGPU(d_V, d_gx, d_gy, d_phi);
     }else{
         lsqGradientsGPU(d_V, d_gx, d_gy);
     }
