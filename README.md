@@ -80,7 +80,7 @@ the brackets on the right show which of them are now fused into one function/ker
   |   end of computeResidual(U, r) .....................................................
   v
 [ stage 1 update       ]   Ustar = U + dt L,  L = -r / area   ---.
-  |                                                              |--- stage1Kernel
+  |                                                              |--- stage1
   v                                                              |
 [ no-slip              ]   if mu > 0: u = v = 0 at wall nodes ---'
   |
@@ -89,7 +89,7 @@ the brackets on the right show which of them are now fused into one function/ker
   |
   v
 [ stage 2 update       ]   U = 0.5 ((U + Ustar) + dt L)       ---.
-  |                                                              |--- stage2Kernel
+  |                                                              |--- stage2
   v                                                              |
 [ no-slip              ]   if mu > 0: u = v = 0 at wall nodes ---'
   |
