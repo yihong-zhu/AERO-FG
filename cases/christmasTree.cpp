@@ -100,7 +100,8 @@ int main(){
     while(solver.t < tWarmup - 1e-9){
         solver.params.T = std::min(solver.t + chunk, tWarmup);
         solver.run(-1);
-        Eigen::Matrix4Xd V = solver.primitives(solver.U);
+        Eigen::Matrix4Xd V(4, mesh.nNode);
+        solver.primitives(solver.U, V);
         double elapsed = std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start).count();
         std::cout << "t = " << solver.t << ", wake probe v/U = " << V(2, probe) / uinf
                   << ", max |u|/U = " << V.row(1).cwiseAbs().maxCoeff() / uinf

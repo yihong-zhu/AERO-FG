@@ -8,6 +8,11 @@
 
 class Solver{
     public:
+        Eigen::Matrix4Xd V, gx, gy, phi, Vmax, Vmin, r;  // work arrays, 4 x nNode
+        Eigen::Matrix4Xd F;                              // 4 x nEdge
+        Eigen::Matrix4Xd Fb;                             // 4 x nBFace
+        Eigen::Matrix4Xd Ustar, L;                   // RK2 work arrays, 4 x nNode
+
         const Mesh& mesh;
         Params params;
         double t = 0.0; // current time
@@ -17,18 +22,18 @@ class Solver{
 
         Solver(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0);
 
-        Eigen::Matrix4Xd computeResidual(const Eigen::Matrix4Xd& U) const; // dU_i/dt = -r_i / |C_i|
+        void computeResidual(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& r); // dU_i/dt = -r_i / |C_i|
         void timeStepping(double dt); // one time step
         void run(int saveFreq = -1, const std::string& prefix = ""); // run until T; saveFreq > 0: prefix_NNNN.sol every saveFreq steps (initial, final included), 0: final only, -1: nothing
         void writeSolution(const std::string& filename) const; // write solution to file (binary file)
         void writeParams(const std::string& filename) const; // write parameters to file (plain text file)
 
         // building blocks of computeResidual
-        Eigen::Matrix4Xd primitives(const Eigen::Matrix4Xd& U) const; // convert conserved variables to primitive variables
+        void primitives(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& V) const; // convert conserved variables to primitive variables
         void lsqGradients(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen::Matrix4Xd& gy) const;
-        Eigen::Matrix4Xd limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy) const;
-        void addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi, Eigen::Matrix4Xd& r) const;
-        void addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r) const;
+        void limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, Eigen::Matrix4Xd& phi);
+        void addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi, Eigen::Matrix4Xd& r);
+        void addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r);
         void applyNoSlip(Eigen::Matrix4Xd& U) const;
 
         // compute max cfl

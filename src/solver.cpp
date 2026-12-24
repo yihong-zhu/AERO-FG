@@ -14,17 +14,26 @@
 #include <sstream>
 
 Solver::Solver(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0) : mesh(mesh), params(params), U(U0) {
-    // empty constructor, which is intended. It just takes in the mesh, params, and initial condition U0, and initializes the Solver object.
+    V.resize(4, mesh.nNode);
+    gx.resize(4, mesh.nNode);
+    gy.resize(4, mesh.nNode);
+    phi.setOnes(4, mesh.nNode); // initialize limiter function to 1
+    Vmax.resize(4, mesh.nNode);
+    Vmin.resize(4, mesh.nNode);
+    r.resize(4, mesh.nNode);
+
+    F.resize(4, mesh.nEdge);
+    Fb.resize(4, mesh.nBFace);
+
+    Ustar.resize(4, mesh.nNode);
+    L.resize(4, mesh.nNode);
 }
 
-Eigen::Matrix4Xd Solver::primitives(const Eigen::Matrix4Xd& U) const{
-    Eigen::Matrix4Xd V(4, mesh.nNode);
-
+void Solver::primitives(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& V) const{
     #pragma omp parallel for
     for (int i = 0; i < mesh.nNode; i++) {
         V.col(i) = cons2prim(U.col(i));
     }
-    return V;
 }
 
 void Solver::lsqGradients(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen::Matrix4Xd& gy) const{
@@ -65,10 +74,10 @@ void Solver::lsqGradients(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen
     }
 }
 
-Eigen::Matrix4Xd Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy) const{
-    Eigen::Matrix4Xd phi = Eigen::Matrix4Xd::Ones(4, mesh.nNode); // initialize to 1
-    Eigen::Matrix4Xd Vmax = V;
-    Eigen::Matrix4Xd Vmin = V;
+void Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, Eigen::Matrix4Xd& phi){
+    phi.setOnes(4, mesh.nNode); // initialize to 1
+    Vmax = V;
+    Vmin = V;
 
     // max and min of V over each node and its neighbors (gather over the node's edges)
     #pragma omp parallel for
@@ -119,12 +128,9 @@ Eigen::Matrix4Xd Solver::limiter(const Eigen::Matrix4Xd& V, const Eigen::Matrix4
             }
         }
     }
-    return phi;
 }
 
-void Solver::addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi, Eigen::Matrix4Xd& r) const {
-    Eigen::Matrix4Xd F(4, mesh.nEdge); // flux at each edge
-
+void Solver::addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd& gx, const Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi, Eigen::Matrix4Xd& r){
     #pragma omp parallel for
     for(int e=0; e<mesh.nEdge; e++){
         int i = mesh.edge(0, e);
@@ -192,9 +198,7 @@ void Solver::addInteriorFluxes(const Eigen::Matrix4Xd& V, const Eigen::Matrix4Xd
     }
 }
 
-void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r) const {
-    Eigen::Matrix4Xd Fb(4, mesh.nBFace); // flux at boundary face
-    
+void Solver::addBoundaryFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& r){    
     #pragma omp parallel for
     for(int b=0; b<mesh.nBFace; b++){
         int i = mesh.bNode(b);
@@ -233,40 +237,35 @@ void Solver::applyNoSlip(Eigen::Matrix4Xd& U) const {
     }
 }
 
-Eigen::Matrix4Xd Solver::computeResidual(const Eigen::Matrix4Xd& U) const {
+void Solver::computeResidual(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& r) {
     // convert conserved variables to primitive variables
-    Eigen::Matrix4Xd V = primitives(U);
+    primitives(U, V);
 
     // Compute least square gradients, always needed for viscous fluxes, and also needed for second order scheme
-    Eigen::Matrix4Xd gx, gy;
     lsqGradients(V, gx, gy);
 
     // Compute limiter if needed
-    Eigen::Matrix4Xd phi = Eigen::Matrix4Xd::Ones(4, mesh.nNode);
     if(params.secondOrder && params.useLimiter){
-        phi = limiter(V, gx, gy);
+        limiter(V, gx, gy, phi);
     }
 
-    Eigen::Matrix4Xd r = Eigen::Matrix4Xd::Zero(4, mesh.nNode);
+    r.setZero(4, mesh.nNode);
     addInteriorFluxes(V, gx, gy, phi, r);
     addBoundaryFluxes(V, r);
-    return r;
 }
 
 void Solver::timeStepping(double dt){
     // Perform a single time step
-    Eigen::Matrix4Xd Un = U; // store the current solution
-
-    Eigen::Matrix4Xd r = computeResidual(Un);
-    Eigen::Matrix4Xd L = -(r.array().rowwise() / mesh.area.transpose().array()).matrix();
-    Eigen::Matrix4Xd Ustar = Un + dt * L; // first stage of RK2
+    computeResidual(U, r);
+    L = -(r.array().rowwise() / mesh.area.transpose().array()).matrix();
+    Ustar = U + dt * L; // first stage of RK2
     if(params.mu > 0){
         applyNoSlip(Ustar); // enforce no-slip boundary condition for viscous flow
     }
 
-    r = computeResidual(Ustar);
+    computeResidual(Ustar, r);
     L = -(r.array().rowwise() / mesh.area.transpose().array()).matrix();
-    U = 0.5 * (Un + Ustar + dt * L); // update
+    U = 0.5 * (U + Ustar + dt * L); // update
     if(params.mu > 0){
         applyNoSlip(U); // enforce no-slip boundary condition for viscous flow
     }
@@ -312,7 +311,8 @@ void Solver::run(int saveFreq, const std::string& prefix){
 }
 
 void Solver::writeSolution(const std::string& filename) const {
-    Eigen::Matrix4Xd V = primitives(U); // store primitive variables for output
+    Eigen::Matrix4Xd V(4, mesh.nNode); // local, output only (not the member work array)
+    primitives(U, V); // store primitive variables for output
 
     std::ofstream file(filename, std::ios::binary);
     if (!file){
@@ -350,7 +350,8 @@ double Solver::cfl(double dt) const {
     // CFL = max_i dt/(2|C_i|) sum_j lambda_ij |nu_ij|, lambda = |v.n| + c, over edges and boundary half-edges.
     // The 1/2 makes it reduce to (|u|+c) dt/dx on a 1D uniform mesh; first-order upwind + forward Euler
     // (and so Heun) stays positive for CFL <= 1.
-    Eigen::Matrix4Xd V = primitives(U);
+    Eigen::Matrix4Xd V(4, mesh.nNode); // local, cfl() is called once per case
+    primitives(U, V);
     auto lambda = [&](int k, const Eigen::Vector2d& n) {
         double c = std::sqrt(gas::gamma * V(3, k) / V(0, k));
         return std::abs(V(1, k) * n.x() + V(2, k) * n.y()) + c;
