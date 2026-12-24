@@ -117,3 +117,39 @@ The flag `-o` outputs the reports with the given prefix.
 ```bash
 nsys profile -t cuda -s none --cpuctxsw=none --stats=true -o /tmp/ramp_profile ./cases/ramp_gpu
 ```
+
+## Effective GPU memory bandwidth
+The effective bandwidth is the minimum number of bytes one time step has to move, divided by the measured time per step.
+Assuming every array is read once and written once, and that repeated neighbour reads are served from cache, each kernel
+moves (double = 8 bytes, int = 4 bytes, char = 1 byte; $N$ nodes, $E$ edges, boundary faces neglected). This code works with FP64. 
+
+| Kernel            | Reads                                                                                   | Writes                         | Bytes                 |
+|:------------------|:----------------------------------------------------------------------------------------|:-------------------------------|:---------------------:|
+| `primitives`      | $U$ (32N)                                                                               | $V$ (32N)                      | $64N$                 |
+| `gradientLimiter` | $V$ (32N), xy (16N), Minv (32N), h (8N), nodeEdgeStart (4N), nodeEdge (8E), edge (8E)   | $g_x, g_y, \phi$ (96N)         | $188N + 16E$          |
+| `edgeFlux`        | edge (8E), nu (16E), xy (16N), $V, g_x, g_y, \phi$ (128N)                               | $F$ (32E)                      | $144N + 56E$          |
+| `fluxGather`      | nodeEdgeStart (4N), nodeEdge (8E), edge (4E, first node only), $F$ (32E)                | $r$ (32N)                      | $36N + 44E$           |
+| **One residual**  |                                                                                         |                                | $\mathbf{432N + 116E}$ |
+| `stage1`          | $U$ (32N), $r$ (32N), area (8N), isWall (1N)                                            | $U^*$ (32N)                    | $105N$                |
+| `stage2`          | $U$ (32N), $U^*$ (32N), $r$ (32N), area (8N), isWall (1N)                               | $U$ (32N)                      | $137N$                |
+| **One time step** (2 residuals + 2 stages) |                                                                |                                | $\mathbf{1106N + 232E}$ |
+
+For a triangle mesh $E \approx 3N$, so one time step moves about 1.8 kB per node, and
+
+$$\text{effective bandwidth} = \frac{(1106N + 232E )\ \text{bytes}}{\text{time per step}}$$
+
+This is for the limiter-on path; with the limiter off, `gradientKernel` does not write $\phi$.
+
+## CPU vs GPU performance
+Ramp case, refined by factors 1, 2, 4, 8 with $\Delta t = 5\times10^{-6} \cdot 240 / n_x$ (cfl $\approx 1.02$ on every mesh), 2000 time steps each.
+
+| Mesh size            | Nodes $N$ | Edges $E$ | Steps | CPU wall clock (s) | CPU per step (ms) | GPU wall clock (s) | GPU per step (ms) | Speedup | GPU BW, GB/s (% of peak) |
+|:--------------------:|:---------:|:---------:|:-----:|:------------------:|:-----------------:|:------------------:|:-----------------:|:-------:|:------------------------:|
+| $240 \times 90$      | 21,931    | 65,130    | 2,000 | 8.24               | 4.12              | 0.792              | 0.396             | $10.4\times$ | 99 (43%)                 |
+| $480 \times 180$     | 87,061    | 259,860   | 2,000 | 35.0               | 17.5              | 2.82               | 1.41              | $12.4\times$ | 111 (48%)                |
+| $960 \times 360$     | 346,921   | 1,038,120 | 2,000 | 151.9              | 76.0              | 10.4               | 5.21              | $14.6\times$ | 120 (51%)                |
+| $1920 \times 720$    | 1,385,041 | 4,149,840 | 2,000 | 600.7              | 300               | 40.7               | 20.3              | $14.8\times$ | 123 (53%)                |
+
+CPU: 4 cores of an AMD EPYC 7543P with OpenMP. GPU: 1/4 MIG slice of an NVIDIA A30 (peak 233 GB/s). The GPU bandwidth is the effective bandwidth defined above, $(1106N + 232E)$ bytes per step divided by the GPU time per step. The wall clock covers `run`, i.e. the time stepping plus writing the final solution file.
+
+![Performance Comparison](checks/performance_comparison.png)

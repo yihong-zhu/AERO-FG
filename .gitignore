@@ -18,3 +18,6 @@ cases/*_gpu
 build/
 
 checks/__pycache__
+
+ncu_profile.py
+ncu_profile.sh
