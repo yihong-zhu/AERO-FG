@@ -9,9 +9,9 @@
 class Solver{
     public:
         Eigen::Matrix4Xd V, gx, gy, phi, r;  // work arrays, 4 x nNode
-        Eigen::Matrix4Xd F;                              // 4 x nEdge
-        Eigen::Matrix4Xd Fb;                             // 4 x nBFace
-        Eigen::Matrix4Xd Ustar, L;                   // RK2 work arrays, 4 x nNode
+        Eigen::Matrix4Xd F;                  // 4 x nEdge
+        Eigen::Matrix4Xd Fb;                 // 4 x nBFace
+        Eigen::Matrix4Xd Ustar;              // RK2 work arrays, 4 x nNode
 
         const Mesh& mesh;
         Params params;
@@ -35,7 +35,8 @@ class Solver{
         void interiorFluxes(const Eigen::Matrix4Xd& V, Eigen::Matrix4Xd& gx, Eigen::Matrix4Xd& gy, const Eigen::Matrix4Xd& phi);
         void boundaryFluxes(const Eigen::Matrix4Xd& V);
         void fluxGather(const Eigen::Matrix4Xd& F, const Eigen::Matrix4Xd& Fb, Eigen::Matrix4Xd& r) const;
-        void applyNoSlip(Eigen::Matrix4Xd& U) const;
+        void stage1(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& Ustar, const Eigen::Matrix4Xd& r, double dt) const;
+        void stage2(const Eigen::Matrix4Xd& Ustar, Eigen::Matrix4Xd& U, const Eigen::Matrix4Xd& r, double dt) const;
 
         // compute max cfl
         double cfl(double dt) const;

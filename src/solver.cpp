@@ -24,7 +24,6 @@ Solver::Solver(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U
     Fb.resize(4, mesh.nBFace);
 
     Ustar.resize(4, mesh.nNode);
-    L.resize(4, mesh.nNode);
 }
 
 void Solver::primitives(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& V) const{
@@ -254,16 +253,6 @@ void Solver::fluxGather(const Eigen::Matrix4Xd& F, const Eigen::Matrix4Xd& Fb, E
     }
 }
 
-void Solver::applyNoSlip(Eigen::Matrix4Xd& U) const {
-    #pragma omp parallel for
-    for(int i=0; i<mesh.nNode; i++){
-        if(mesh.isWall(i)){
-            U(1, i) = 0.0; // rho u = 0
-            U(2, i) = 0.0; // rho v = 0
-        }
-    }
-}
-
 void Solver::computeResidual(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& r) {
     // convert conserved variables to primitive variables
     primitives(U, V);
@@ -281,21 +270,52 @@ void Solver::computeResidual(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& r) {
     fluxGather(F, Fb, r);
 }
 
+void Solver::stage1(const Eigen::Matrix4Xd& U, Eigen::Matrix4Xd& Ustar, const Eigen::Matrix4Xd& r, double dt) const {
+    #pragma omp parallel for
+    for(int n=0; n<mesh.nNode; n++){
+        Eigen::Vector4d Ustar_n; // store as local variable once per node
+        for(int q=0; q<4; q++){
+            // compute L for each node and each conserved variable component
+            double L = -(r(q, n) / mesh.area(n));
+
+            if( (q == 1 || q == 2) && params.mu > 0 && mesh.isWall(n)){
+                Ustar_n(q) = 0; // enforce no-slip boundary condition for viscous flow
+            }else{
+                Ustar_n(q) = U(q, n) + dt * L;
+            }
+        }
+
+        // Write once back to memory
+        Ustar.col(n) = Ustar_n;
+    }
+}
+
+void Solver::stage2(const Eigen::Matrix4Xd& Ustar, Eigen::Matrix4Xd& U, const Eigen::Matrix4Xd& r, double dt) const {
+    #pragma omp parallel for
+    for(int n=0; n<mesh.nNode; n++){
+        Eigen::Vector4d U_n; // store as local variable once per node
+        for(int q=0; q<4; q++){
+            double L = -(r(q, n) / mesh.area(n));
+
+            if( (q == 1 || q == 2) && params.mu > 0 && mesh.isWall(n)){
+                U_n(q) = 0; // enforce no-slip boundary condition for viscous flow
+            }else{
+                U_n(q) = 0.5 * ((U(q, n) + Ustar(q, n)) + dt * L);
+            }
+        }
+
+        // Write once back to memory
+        U.col(n) = U_n;
+    }
+}
+
 void Solver::timeStepping(double dt){
     // Perform a single time step
     computeResidual(U, r);
-    L = -(r.array().rowwise() / mesh.area.transpose().array()).matrix();
-    Ustar = U + dt * L; // first stage of RK2
-    if(params.mu > 0){
-        applyNoSlip(Ustar); // enforce no-slip boundary condition for viscous flow
-    }
+    stage1(U, Ustar, r, dt); // first stage of RK2, computes Ustar based on current U and residual r
 
     computeResidual(Ustar, r);
-    L = -(r.array().rowwise() / mesh.area.transpose().array()).matrix();
-    U = 0.5 * (U + Ustar + dt * L); // update
-    if(params.mu > 0){
-        applyNoSlip(U); // enforce no-slip boundary condition for viscous flow
-    }
+    stage2(Ustar, U, r, dt); // second stage of RK2, computes Ustar based on current U and residual r
 
     t += dt; // update time
 }
