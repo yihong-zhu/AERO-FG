@@ -11,6 +11,8 @@
 #include <sstream>
 #include <algorithm>
 
+constexpr int nThreads = 128; // number of threads per block for CUDA kernels
+
 SolverGPU::SolverGPU(const Mesh& mesh, const Params& params, const Eigen::Matrix4Xd& U0): Solver(mesh, params, U0) {
     d_mesh = uploadMesh(mesh); // copy everything from host to device
 
@@ -69,7 +71,8 @@ __global__ void primitivesKernel(int nNode, const double* U, double* V){
 }
 
 void SolverGPU::primitivesGPU(const double* U, double* V) const {
-    primitivesKernel<<<(mesh.nNode + 255) / 256, 256>>>(mesh.nNode, U, V);
+    int nBlocks = (mesh.nNode + nThreads - 1) / nThreads;
+    primitivesKernel<<<nBlocks, nThreads>>>(mesh.nNode, U, V);
     CHECK_CUDA(cudaGetLastError());
 }
 
@@ -105,7 +108,8 @@ __global__ void gradientKernel(MeshGPU d_mesh, bool weightedLsq, const double* V
 }
 
 void SolverGPU::lsqGradientsGPU(const double* V, double* gx, double* gy) const {
-    gradientKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, params.weightedLsq, V, gx, gy);
+    int nBlocks = (mesh.nNode + nThreads - 1) / nThreads;
+    gradientKernel<<<nBlocks, nThreads>>>(d_mesh, params.weightedLsq, V, gx, gy);
     CHECK_CUDA(cudaGetLastError());
 }
 
@@ -213,8 +217,8 @@ __global__ void gradientLimiterKernel(MeshGPU d_mesh, Params params, const doubl
 }
 
 void SolverGPU::gradientLimiterGPU(const double* V, double* gx, double* gy, double* phi) const{
-    int nBlocks = (mesh.nNode + 255) / 256;
-    gradientLimiterKernel<<<nBlocks, 256>>>(d_mesh, params, V, gx, gy, phi);
+    int nBlocks = (mesh.nNode + nThreads - 1) / nThreads;
+    gradientLimiterKernel<<<nBlocks, nThreads>>>(d_mesh, params, V, gx, gy, phi);
     CHECK_CUDA(cudaGetLastError());
 }
 
@@ -306,12 +310,14 @@ __global__ void fluxGatherKernel(MeshGPU d_mesh, const double* F, const double* 
 }
 
 void SolverGPU::fluxGatherGPU(const double* F, const double* Fb, double* r){
-    fluxGatherKernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, F, Fb, r);
+    int nBlocks = (mesh.nNode + nThreads - 1) / nThreads;
+    fluxGatherKernel<<<nBlocks, nThreads>>>(d_mesh, F, Fb, r);
     CHECK_CUDA(cudaGetLastError());
 }
 
 void SolverGPU::interiorFluxesGPU(const double* V, const double* gx, const double* gy, const double* phi) {
-    edgeFluxKernel<<<(mesh.nEdge + 255) / 256, 256>>>(d_mesh, params, V, gx, gy, phi, d_F);
+    int nBlocks = (mesh.nEdge + nThreads - 1) / nThreads;
+    edgeFluxKernel<<<nBlocks, nThreads>>>(d_mesh, params, V, gx, gy, phi, d_F);
     CHECK_CUDA(cudaGetLastError());
 }
 
@@ -339,7 +345,8 @@ __global__ void boundaryFluxKernel(MeshGPU d_mesh, const double* V, Eigen::Vecto
 }
 
 void SolverGPU::boundaryFluxesGPU(const double* V){
-    boundaryFluxKernel<<<(mesh.nBFace + 255) / 256, 256>>>(d_mesh, V, V_inlet, p_outlet, d_Fb);
+    int nBlocks = (mesh.nBFace + nThreads - 1) / nThreads;
+    boundaryFluxKernel<<<nBlocks, nThreads>>>(d_mesh, V, V_inlet, p_outlet, d_Fb);
     CHECK_CUDA(cudaGetLastError());
 }
 
@@ -402,12 +409,14 @@ __global__ void stage2Kernel(MeshGPU d_mesh, double mu, double dt, const double*
 }
 
 void SolverGPU::timeStepping(double dt){
+    int nBlocks = (mesh.nNode + nThreads - 1) / nThreads;
+
     computeResidualGPU(d_U, d_r);
-    stage1Kernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, params.mu, dt, d_U, d_r, d_Ustar);
+    stage1Kernel<<<nBlocks, nThreads>>>(d_mesh, params.mu, dt, d_U, d_r, d_Ustar);
     CHECK_CUDA(cudaGetLastError());
 
     computeResidualGPU(d_Ustar, d_r);
-    stage2Kernel<<<(mesh.nNode + 255) / 256, 256>>>(d_mesh, params.mu, dt, d_Ustar, d_r, d_U);
+    stage2Kernel<<<nBlocks, nThreads>>>(d_mesh, params.mu, dt, d_Ustar, d_r, d_U);
     CHECK_CUDA(cudaGetLastError());
 
     t += dt; // update time
