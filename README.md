@@ -37,7 +37,7 @@ The solver settings are found in `include/params.h`.
 
 The solver supports the following features:
 - Perfect gas equation of state
-- Invisicid and viscous flow
+- Inviscid and viscous flow
 - Unstructured triangular meshes
 - Constant and linear spatial reconstruction
   - Linear reconstruction uses the Venkatakrishnan slope limiter
